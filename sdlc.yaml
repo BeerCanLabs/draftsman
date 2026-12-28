@@ -13,8 +13,8 @@ board:
   org: getdraft
   project: 1
   title: Agentic SDLC
-  coder: cody-agent-factory-getdraft[bot]
-  reviewer: rev-agent-factory-getdraft[bot]
+  coder: cody-bcl[bot]
+  reviewer: rev-bcl[bot]
 # Draftsman releases from its own main: a merge runs Validate Catalog (and tags the version), Promote Release
 # (promotes CHANGELOG "## Unreleased" and bumps draft-framework.yaml) and Deploy to GitHub Pages (docs/).
 # There is no pin to move, so a deploy is manual and needs a human approval.

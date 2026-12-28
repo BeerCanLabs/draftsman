@@ -1,3 +1,25 @@
+## Unreleased
+
+### Compatibility Impact
+
+- Fleet story assignment for this repository uses `cody-bcl[bot]` and `rev-bcl[bot]`. The project board stays org `getdraft`, project 1, Agentic SDLC. No catalog or drafting-table change is required.
+
+### Added
+
+- None.
+
+### Changed
+
+- `sdlc.yaml` `board.coder` and `board.reviewer` now name `cody-bcl[bot]` and `rev-bcl[bot]`, the GitHub Apps installed for this repository after the transfer from `getdraft/draftsman`.
+
+### Fixed
+
+- None.
+
+### Migration Notes
+
+- No catalog change is required. After this change merges, the fleet assigns stories and review mentions using the new App logins.
+
 ## 1.28.0 - 2026-12-25
 
 ### Compatibility Impact
