@@ -73,7 +73,7 @@ A requirement entry includes:
 - optional `relatedCapability`
 - `requirementMode`
 - `naAllowed`
-- optional `applicability`
+- optional `applicability` (`equals`, `in`, `contains`, `notContains`, `truthy`; `notContains` matches when the field is absent, empty, or a list without that value)
 - `canBeSatisfiedBy`
 - `minimumSatisfactions`
 - `validAnswerTypes`

@@ -91,7 +91,7 @@ role.
 | Host | `host` | A service definition for an operational platform that combines an operating system, compute platform, and required host capabilities such as authentication, logging, monitoring, and patching. | Deploys the runtime substrate for self-managed services. |
 | RuntimeService | `runtime_service` | A service definition for reusable runtime behavior such as web, app, cache, worker, messaging, or serverless runtime. | Deploys runtime behavior on a Host or through PaaS, SaaS, or appliance delivery. |
 | DataStoreService | `data_store_service` | A service definition for durable data behavior such as database, file, object, search, analytics, or storage. | Deploys persistence behavior on a Host or through PaaS, SaaS, or appliance delivery. |
-| NetworkService | `network_service` | A service definition for network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, or traffic inspection. | Deploys network and traffic-control behavior that other objects connect through or are protected by. |
+| NetworkService | `network_service` | A service definition for network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, traffic inspection, or AI/LLM gateway routing. An AI gateway is a NetworkService whose capabilities include the AI Gateway capability. | Deploys network and traffic-control behavior that other objects connect through or are protected by. |
 
 Technology components live in the same `catalog/shared-services/` folder and
 keep the `shared-services` owner role as an alias, but a technology component
@@ -100,7 +100,8 @@ is not a service definition. See Technology Components below.
 ### Deciding `serviceRole` for a service definition
 
 `serviceRole` exists on `runtime_service`, `data_store_service`,
-`network_service`, `host` and `ai_gateway`. Service owners decide which of two
+`network_service` and `host`. Deprecated `ai_gateway` objects keep the same
+field while they remain unmigrated. Service owners decide which of two
 things an object in the service definitions folder (alias `shared-services`) is
 and record it, so the ratcheted rules read it the same way. Definitions and
 instances keep today's `serviceRole` meaning:

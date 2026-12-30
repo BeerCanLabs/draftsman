@@ -2068,6 +2068,13 @@ def applicability_clause_matches(obj: dict[str, Any], clause: Any) -> bool:
         return value in clause.get("in")
     if "contains" in clause:
         return isinstance(value, list) and clause.get("contains") in value
+    if "notContains" in clause:
+        expected = clause.get("notContains")
+        if value is None:
+            return True
+        if not isinstance(value, list):
+            return True
+        return expected not in value
     if "truthy" in clause:
         return bool(value) is bool(clause.get("truthy"))
     return False
@@ -3491,6 +3498,34 @@ def _target_satisfies_capability(
 
 
 
+AI_GATEWAY_CAPABILITY_UID = "01KTWS3D6T-5TAZ"
+
+
+def object_has_ai_gateway_capability(obj: dict[str, Any] | None) -> bool:
+    if not isinstance(obj, dict):
+        return False
+    capabilities = obj.get("capabilities")
+    return isinstance(capabilities, list) and AI_GATEWAY_CAPABILITY_UID in capabilities
+
+
+def object_type_satisfies(required_type: Any, actual_type: Any, target: dict[str, Any] | None = None) -> bool:
+    """True when actual_type matches required_type, including a migrated AI gateway.
+
+    A network_service whose capabilities contain the AI Gateway capability satisfies
+    an objectType of ai_gateway, so existing ReferenceArchitecture slots and constraints
+    keep matching after the optional migration.
+    """
+    if not required_type:
+        return True
+    if actual_type == required_type:
+        return True
+    return (
+        required_type == "ai_gateway"
+        and actual_type == "network_service"
+        and object_has_ai_gateway_capability(target)
+    )
+
+
 def _sdp_deployable_objects(
     sdp: dict[str, Any], catalog_by_id: dict[str, dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -3523,7 +3558,9 @@ def _sdp_deployable_objects(
 
 def _matches_object_condition(obj: dict[str, Any], condition: dict[str, Any], catalog_by_id: dict[str, dict[str, Any]]) -> bool:
     for key, value in condition.items():
-        if key in ("diagramTier", "objectType") and obj.get(key) != value:
+        if key == "diagramTier" and obj.get(key) != value:
+            return False
+        if key == "objectType" and not object_type_satisfies(value, obj.get("objectType"), obj.get("target")):
             return False
         if key == "capability" and not _target_satisfies_capability(
             obj.get("ref"), obj.get("target"), str(value), catalog_by_id
@@ -3576,7 +3613,7 @@ def _matches_endpoint_filter(
         return False
         
     req_type = filter_dict.get("objectType")
-    if req_type and entry.get("objectType") != req_type:
+    if req_type and not object_type_satisfies(req_type, entry.get("objectType"), entry.get("target")):
         return False
         
     req_cap = filter_dict.get("capability")
@@ -3630,7 +3667,7 @@ def evaluate_ra_constraints(
                 req_tier = req.get("diagramTier")
                 req_capability = req.get("capability")
                 satisfied = any(
-                    (not req_type or o.get("objectType") == req_type)
+                    (not req_type or object_type_satisfies(req_type, o.get("objectType"), o.get("target")))
                     and (not req_tier or o.get("diagramTier") == req_tier)
                     and (not req_capability or _target_satisfies_capability(
                         o.get("ref"), o.get("target"), str(req_capability), catalog_by_id
@@ -3735,7 +3772,7 @@ def validate_sdp_reference_architecture_slots(
 
             satisfied = False
             for o in sdp_objects:
-                if req_type and o.get("objectType") != req_type:
+                if req_type and not object_type_satisfies(req_type, o.get("objectType"), o.get("target")):
                     continue
                 if req_tier and o.get("diagramTier") != req_tier:
                     continue
@@ -4951,9 +4988,9 @@ def validate_applicability_shape(applicability: Any, context: str, failures: lis
                 continue
             if not is_non_empty(clause.get("field")):
                 failures.append(f"{clause_context}: Add field")
-            predicates = [key for key in ("equals", "in", "contains", "truthy") if key in clause]
+            predicates = [key for key in ("equals", "in", "contains", "notContains", "truthy") if key in clause]
             if not predicates:
-                failures.append(f"{clause_context}: Add equals, in, contains, or truthy")
+                failures.append(f"{clause_context}: Add equals, in, contains, notContains, or truthy")
             if "truthy" in clause and not isinstance(clause.get("truthy"), bool):
                 failures.append(f"{clause_context}: Set truthy to true or false")
             if "in" in clause and not isinstance(clause.get("in"), list):
@@ -5880,6 +5917,10 @@ def main(argv: list[str] | None = None) -> int:
             validate_vocabulary_proposal(obj, path, workspace_vocabulary, failures, warnings)
             continue
         validate_against_schema(obj, path, schemas, failures, warnings)
+        if obj.get("type") == "ai_gateway":
+            warnings.append(
+                f"{path}: WARNING deprecated type ai_gateway: migrate to network_service with the AI Gateway capability"
+            )
         validate_internal_component_configuration_refs(obj, path, catalog_by_id, failures)
         validate_product_service_architecture_refs(obj, path, failures)
         if obj.get("type") == "capability":

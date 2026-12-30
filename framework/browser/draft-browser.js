@@ -15,6 +15,26 @@ const objectAliasLookup = (() => {
   return lookup;
 })();
 const catalogIndexes = browserData.indexes || {};
+function hasLegacyAiGateways() {
+  return allObjects.some(object => object.type === 'ai_gateway');
+}
+function applyLegacyAiGatewayNav() {
+  const architecture = CATEGORY_CONFIG.find(category => category.id === 'architecture');
+  if (!architecture) return;
+  const present = hasLegacyAiGateways();
+  architecture.filters.forEach(filter => {
+    if (filter.id === 'all') {
+      filter.types = filter.types.filter(type => type !== 'ai_gateway');
+      if (present) filter.types.push('ai_gateway');
+    }
+  });
+  architecture.filters = architecture.filters.filter(filter => filter.id !== 'ai_gateway');
+  architecture.rows = architecture.rows.filter(row => row.id !== 'ai_gateway');
+  if (present) {
+    architecture.filters.push({ id: 'ai_gateway', label: 'AI Gateways', types: ['ai_gateway'] });
+    architecture.rows.push({ id: 'ai_gateway', label: 'AI Gateways', types: ['ai_gateway'] });
+  }
+}
 const domainCapabilitiesIndex = catalogIndexes.domainCapabilities || {};
 const businessTaxonomy = browserData.businessTaxonomy || { pillars: [] };
 const businessPillarLookup = Object.fromEntries((businessTaxonomy.pillars || []).map(pillar => [pillar.id, pillar]));
@@ -172,6 +192,7 @@ const CATEGORY_ALIASES = {
   'shared_services': 'service-definitions',
   'shared services': 'service-definitions'
 };
+const AI_GATEWAY_CAPABILITY_UID = '01KTWS3D6T-5TAZ';
 const CATEGORY_CONFIG = [
   {
     id: 'architecture',
@@ -247,6 +268,7 @@ const CATEGORY_CONFIG = [
     ]
   }
 ];
+applyLegacyAiGatewayNav();
 let activeCategory = 'architecture';
 let activeFilter = 'all';
 let currentDetailId = null;
@@ -1418,6 +1440,11 @@ function applicabilityClauseMatches(object, clause) {
   }
   if (Object.prototype.hasOwnProperty.call(clause, 'contains')) {
     return Array.isArray(value) && value.includes(clause.contains);
+  }
+  if (Object.prototype.hasOwnProperty.call(clause, 'notContains')) {
+    if (value == null) return true;
+    if (!Array.isArray(value)) return true;
+    return !value.includes(clause.notContains);
   }
   if (Object.prototype.hasOwnProperty.call(clause, 'truthy')) {
     return Boolean(value) === Boolean(clause.truthy);
@@ -4994,6 +5021,15 @@ function sdmServiceGroupsMarkup(object) {
         ${groups.map(group => {
           const scalingUnit = group.scalingUnit ? scalingUnits.get(group.scalingUnit) : null;
           const deployableEntries = group.deployableObjects || [];
+          const resolvedEntries = deployableEntries.map(entry => {
+            const resolved = entry.ref ? objectLookup[entry.ref] : null;
+            return {
+              ...entry,
+              resolvedType: resolved?.type || entry.objectType || '',
+              resolvedTypeLabel: resolved?.typeLabel || entry.objectType || '',
+              resolvedName: resolved?.name || entry.slot || entry.ref || 'Unnamed'
+            };
+          });
           const productCount = deployableEntries.filter(entry => objectLookup[entry.ref]?.type === 'product_component').length;
           const paasCount = deployableEntries.filter(entry => objectLookup[entry.ref]?.deliveryModel === 'paas').length;
           const saasCount = deployableEntries.filter(entry => objectLookup[entry.ref]?.deliveryModel === 'saas').length;
@@ -5012,6 +5048,7 @@ function sdmServiceGroupsMarkup(object) {
                 ${applianceCount ? applianceBadge() : ''}
                 ${saasCount ? saasBadge() : ''}
               </div>
+              ${resolvedEntries.map(entry => `<div class="interaction-notes">${escapeHtml(entry.resolvedName)}${entry.resolvedTypeLabel ? ` · ${escapeHtml(entry.resolvedTypeLabel)}` : ''}</div>`).join('')}
             </article>
           `;
         }).join('')}
@@ -5182,7 +5219,7 @@ function deliveryModelDetailMarkup(object) {
         </div>
         <dl class="definition-list">
           <dt>Vendor</dt><dd>${escapeHtml(object.vendor || '')}</dd>
-          ${object.capabilities?.length ? `<dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.join(', '))}</dd>` : ''}
+          ${object.capabilities?.length ? `<dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.map(capabilityDisplayName).join(', '))}</dd>` : ''}
           <dt>Data Residency</dt><dd>${escapeHtml(object.dataResidencyCommitment || 'Not documented')}</dd>
           <dt>DPA Notes</dt><dd>${escapeHtml(object.dpaNotes || 'Not documented')}</dd>
           <dt>Vendor SLA</dt><dd>${escapeHtml(object.vendorSLA || 'Not documented')}</dd>
@@ -5207,7 +5244,7 @@ function deliveryModelDetailMarkup(object) {
         </div>
         <dl class="definition-list">
           <dt>Vendor</dt><dd>${escapeHtml(object.vendor || '')}</dd>
-          ${object.capabilities?.length ? `<dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.join(', '))}</dd>` : ''}
+          ${object.capabilities?.length ? `<dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.map(capabilityDisplayName).join(', '))}</dd>` : ''}
           <dt>Authentication Model</dt><dd>${escapeHtml(object.authenticationModel || 'Not documented')}</dd>
           <dt>Vendor SLA</dt><dd>${escapeHtml(object.vendorSLA || 'Not documented')}</dd>
           <dt>Compliance Certs</dt><dd>${escapeHtml((object.complianceCerts || []).join(', ') || 'None documented')}</dd>
@@ -5216,6 +5253,16 @@ function deliveryModelDetailMarkup(object) {
     </section>
     ${requirementGroupByName('PaaS Delivery Requirement Group') ? odcRequirementsMarkup(requirementGroupByName('PaaS Delivery Requirement Group')) : ''}
   `;
+  }
+  if ((!object.deliveryModel || object.deliveryModel === 'self-managed') && object.capabilities?.length) {
+    return `
+    <section class="section-card">
+      <h3>Service Capabilities</h3>
+      <dl class="definition-list">
+        <dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.map(capabilityDisplayName).join(', '))}</dd>
+      </dl>
+    </section>
+    `;
   }
   if (object.deliveryModel === 'appliance') {
     return `
@@ -5229,8 +5276,8 @@ function deliveryModelDetailMarkup(object) {
           </div>
           <dl class="definition-list">
             <dt>Vendor</dt><dd>${escapeHtml(object.vendor || '')}</dd>
-            ${object.capabilities?.length ? `<dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.join(', '))}</dd>` : ''}
-            <dt>Network Placement</dt><dd>${escapeHtml(object.networkPlacement || 'Not documented')}</dd>
+          ${object.capabilities?.length ? `<dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.map(capabilityDisplayName).join(', '))}</dd>` : ''}
+          <dt>Network Placement</dt><dd>${escapeHtml(object.networkPlacement || 'Not documented')}</dd>
             <dt>Patching Owner</dt><dd>${escapeHtml(object.patchingOwner || 'Not documented')}</dd>
             <dt>Compliance Certs</dt><dd>${escapeHtml((object.complianceCerts || []).join(', ') || 'None documented')}</dd>
           </dl>
@@ -6589,8 +6636,10 @@ function renderDetailView() {
         </div>
         <div class="badges">
           <span class="badge">${escapeHtml(object.typeLabel)}</span>
+          ${object.type === 'ai_gateway' || object.deprecatedType ? '<span class="badge">Deprecated</span>' : ''}
           ${object.lifecycleStatus ? lifecycleBadge(object.lifecycleStatus) : ''}
           ${catalogBadge(object.catalogStatus)}
+          ${object.capabilities?.length ? capabilityLabelsMarkup(object.capabilities) : ''}
         </div>
       </div>
       <div class="header-description">${escapeHtml(object.description || 'No description provided.')}</div>
