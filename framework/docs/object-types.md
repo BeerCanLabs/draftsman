@@ -84,13 +84,14 @@ boundaries.
 | Host | `host` | An operational platform that combines an operating system, compute platform, and required host capabilities such as authentication, logging, monitoring, and patching. | Deploys the runtime substrate for self-managed services. |
 | RuntimeService | `runtime_service` | Reusable runtime behavior such as web, app, cache, worker, messaging, or serverless runtime. | Deploys runtime behavior on a Host or through PaaS, SaaS, or appliance delivery. |
 | DataStoreService | `data_store_service` | Durable data behavior such as database, file, object, search, analytics, or storage. | Deploys persistence behavior on a Host or through PaaS, SaaS, or appliance delivery. |
-| NetworkService | `network_service` | Network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, or traffic inspection. | Deploys network and traffic-control behavior that other objects connect through or are protected by. |
+| NetworkService | `network_service` | Network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, traffic inspection, or AI/LLM gateway routing. An AI gateway is a NetworkService whose capabilities include the AI Gateway capability. | Deploys network and traffic-control behavior that other objects connect through or are protected by. |
 | ReferenceArchitecture | `reference_architecture` | A reusable deployment approach that SoftwareDeploymentPatterns may follow. | Documents a canonical assembly pattern. |
 
 ### Deciding `serviceRole` for a shared-services object
 
 `serviceRole` exists on `runtime_service`, `data_store_service`,
-`network_service`, `host` and `ai_gateway`. Service owners decide which of two
+`network_service` and `host`. Deprecated `ai_gateway` objects keep the same
+field while they remain unmigrated. Service owners decide which of two
 things an object under `shared-services` is and record it, so the ratcheted
 rules read it the same way:
 

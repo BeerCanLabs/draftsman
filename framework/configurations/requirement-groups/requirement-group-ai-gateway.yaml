@@ -11,6 +11,7 @@ authority:
   source: DRAFT Framework
 activation: always
 appliesTo:
+- network_service
 - ai_gateway
 requirements:
 - id: model-routing
@@ -28,6 +29,12 @@ requirements:
   minimumSatisfactions: 1
   requirementMode: mandatory
   naAllowed: false
+  applicability:
+    anyOf:
+    - field: type
+      equals: ai_gateway
+    - field: capabilities
+      contains: 01KTWS3D6T-5TAZ
   validAnswerTypes:
   - field
   - decisionRecord
@@ -51,6 +58,12 @@ requirements:
   minimumSatisfactions: 1
   requirementMode: mandatory
   naAllowed: false
+  applicability:
+    anyOf:
+    - field: type
+      equals: ai_gateway
+    - field: capabilities
+      contains: 01KTWS3D6T-5TAZ
   validAnswerTypes:
   - relationship
   - technologyComponentConfiguration
@@ -76,6 +89,12 @@ requirements:
   requirementMode: mandatory
   naAllowed: true
   naRationale: Acceptable only for internal-only gateway deployments processing non-sensitive, pre-approved data.
+  applicability:
+    anyOf:
+    - field: type
+      equals: ai_gateway
+    - field: capabilities
+      contains: 01KTWS3D6T-5TAZ
   validAnswerTypes:
   - relationship
   - technologyComponentConfiguration
@@ -95,6 +114,12 @@ requirements:
   minimumSatisfactions: 1
   requirementMode: mandatory
   naAllowed: false
+  applicability:
+    anyOf:
+    - field: type
+      equals: ai_gateway
+    - field: capabilities
+      contains: 01KTWS3D6T-5TAZ
   validAnswerTypes:
   - relationship
   - decisionRecord

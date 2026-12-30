@@ -565,7 +565,7 @@ def shape_for(obj: dict[str, Any]) -> str:
         return "round-rectangle"
     if obj["type"] == "technology_component":
         return "ellipse"
-    if obj["type"] == "network_service":
+    if obj["type"] in {"network_service", "ai_gateway"}:
         return "diamond"
     if obj["type"] in {"host", "runtime_service", "data_store_service"}:
         return "round-rectangle" if obj["type"] == "host" else "diamond"
@@ -593,6 +593,8 @@ def type_label_for(obj: dict[str, Any]) -> str:
     if obj["type"] == "network_service":
         delivery_model = str(obj.get("deliveryModel", "self-managed")).replace("-", " ").title()
         return f"NetworkService / {delivery_model}"
+    if obj["type"] == "ai_gateway":
+        return "ai gateway"
     if obj["type"] == "capability":
         return "Capability"
     if obj["type"] == "requirement_group":
@@ -993,6 +995,7 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                 "type": obj["type"],
                 "typeLabel": type_label_for(obj),
                 "filterType": filter_type_for(obj),
+                "deprecatedType": obj.get("type") == "ai_gateway",
                 "category": obj.get("category", ""),
                 "deliveryModel": obj.get("deliveryModel", ""),
                 "domain": obj.get("domain", ""),

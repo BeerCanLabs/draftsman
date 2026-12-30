@@ -314,7 +314,14 @@ class RequirementFieldSweepTests(unittest.TestCase):
         self.assertIn(NOTE_AI_GATEWAY, notes_after)
 
         undeclared_network = copy.deepcopy(demo1_groups)
-        failures_missing, _notes = sweep_requirement_fields(schemas, undeclared_network)
+        schemas_without_routing = copy.deepcopy(schemas)
+        network_optional = [
+            field
+            for field in (schemas_without_routing["network_service"].get("optionalFields") or [])
+            if field != "modelRouting"
+        ]
+        schemas_without_routing["network_service"]["optionalFields"] = network_optional
+        failures_missing, _notes = sweep_requirement_fields(schemas_without_routing, undeclared_network)
         self.assertTrue(
             any(item.startswith("network_service.modelRouting:") for item in failures_missing),
             failures_missing,
