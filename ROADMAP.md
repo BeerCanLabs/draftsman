@@ -124,9 +124,14 @@ Until then, the canonical workflow is the repo plus the user's chosen AI tool.
 
 ## Future Enhancements: Service Definition Change Notifications
 
-When a service definition publishes a new version, notify the owners of
-consuming products (as listed by `draft impact`) with what changed and which
-version and setup they pinned.
+When a service definition publishes a new version, future work may notify the
+owners of products that reference that definition, with what changed. Products
+consume service definitions by UID: through `substrate` on a service group,
+`runsOn` on a data component, and slots on the followed reference
+architecture.
 
-Today DRAFT provides only the impact list; owners are told through the owning
+Future work may also list those consuming products. Version pinning of a
+service definition is a future capability.
+
+DRAFT does not send these notices today. Owners are told through the owning
 team's own channels.
