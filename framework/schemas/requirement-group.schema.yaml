@@ -89,7 +89,9 @@ requirement:
     validAnswerTypes: List the allowed mechanisms for object-level requirement implementation evidence.
     applicability: >
       A dictionary specifying the conditions under which this conditional requirement applies to an object.
-      Supports logical operators like anyOf, allOf, or direct field matches. Example:
+      Supports logical operators like anyOf, allOf, or direct field matches. Predicates are
+      equals, in, contains, notContains, and truthy. notContains matches when the field is
+      absent, empty, or a list without that value. Example:
       `applicability: { anyOf: [ { field: "complianceContext.txRampInScope", equals: true } ] }`
   enumFields:
     requirementMode:

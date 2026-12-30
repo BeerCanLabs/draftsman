@@ -865,11 +865,21 @@ name to `aliases`.
 
 A NetworkService is the intrinsic object type for network and traffic-control
 behavior: routing, switching, segmentation, DNS, WAN transport, load balancing,
-ingress, WAF, firewalling, proxying, and traffic inspection. Do not select this
+ingress, WAF, firewalling, proxying, traffic inspection, and AI/LLM gateway
+routing. An AI gateway is a `network_service` whose `capabilities` list contains
+the AI Gateway capability (`01KTWS3D6T-5TAZ`). Optional `modelRouting` records
+which model providers or runtimes that gateway routes to. Do not select this
 type merely because the service is deployed at the edge or in a perimeter zone;
 placement and exposure are contextual requirement scopes expressed through SDP
 network zones, relationships, capabilities, RequirementGroups, and
 ReferenceArchitectures.
+
+`ai_gateway` is deprecated. Existing objects still load and validate with a
+deprecation warning. New AI gateways use `network_service` with the AI Gateway
+capability. Optional migration (`draft migrate --ai-gateway --dry-run` or
+`--write`) rewrites each `ai_gateway` file in place, keeps its uid, path, and
+file name, and adds the AI Gateway capability when it is absent. Migration does
+not generate `modelRouting`.
 
 `edge_gateway_service` is no longer a supported object type. Existing objects of
 that type require triage and migration to the intrinsic object type that matches

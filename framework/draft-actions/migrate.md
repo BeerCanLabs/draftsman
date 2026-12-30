@@ -17,6 +17,19 @@ To retire deprecated `domain` and `diagram_layout` objects, run
 `capability.domainLabel`, copies box order onto `diagramOrder`, and keeps
 capability and pattern uids.
 
+When `$ARGUMENTS` contains `--ai-gateway`, run the optional AI gateway
+consolidation instead:
+
+```bash
+python3 .draft/framework/tools/draft.py migrate --ai-gateway --dry-run
+python3 .draft/framework/tools/draft.py migrate --ai-gateway --write
+```
+
+`--dry-run` lists each `ai_gateway` that would become a `network_service`.
+`--write` rewrites each file in place, keeping uid, path, and file name, and
+adds the AI Gateway capability (`01KTWS3D6T-5TAZ`) when it is absent. Migration
+never generates `modelRouting`.
+
 ## Step 1: Scope
 
 Read `$ARGUMENTS`:
