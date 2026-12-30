@@ -85,7 +85,7 @@ networkBinding:
     protocol: Record the protocol name, such as AMQP, HTTPS, gRPC, TCP, or a product-specific protocol.
     direction: Use inbound, outbound, or bidirectional to describe traffic direction for this binding.
     description: Explain the purpose or scope of this network binding.
-aiHint: A TechnologyComponent is a discrete vendor product that an AI may recommend through capability implementations and use inside deployable objects.
+aiHint: "A TechnologyComponent is a technology component: a discrete vendor product that an AI may recommend through capability implementations and use inside deployable objects. It is not a service definition."
 fieldDescriptions:
   schemaVersion: Use the schema version string supported by this framework release, normally "1.0".
   type: Use the exact object type declared by the matching schema.

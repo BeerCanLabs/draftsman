@@ -45,7 +45,7 @@ the selected framework schemas/configurations, provider packs, and workspace YAM
 | framework/docs/draftsman.md | Draftsman role, intent routing, and authoring rules. |
 | framework/docs/setup-mode.md | Draftsman first-run setup mode and guided interview cadence. |
 | framework/docs/engineering-onboarding.md | Targeted onboarding tutorial for product engineering teams. |
-| framework/docs/shared-services-onboarding.md | Targeted onboarding tutorial for platform/shared services teams. |
+| framework/docs/shared-services-onboarding.md | Targeted onboarding tutorial for platform teams that author service definitions. |
 | framework/docs/draft-admins-onboarding.md | Targeted onboarding tutorial for workspace administrators. |
 | framework/docs/company-vocabulary.md | Optional company vocabulary lists, advisory/gated validation, and proposal flow. |
 | framework/docs/overview.md | Framework concepts and object family overview. |
@@ -71,7 +71,7 @@ the selected framework schemas/configurations, provider packs, and workspace YAM
 | Path | Title | Summary |
 |---|---|---|
 | framework/docs/COMPOSITION_ROADMAP.md | DRAFT Framework Architecture Composition Roadmap | This roadmap defines the implementation specifications for follow-on DRAFT framework capabilities. These items build... |
-| framework/docs/SHARED_SERVICE_COMPOSITION_SPEC.md | Deployable Shared Services Composition Specification | DRAFT enables **Enterprise-Grade Vibe Coding** by turning static architecture specifications into composable, standar... |
+| framework/docs/SHARED_SERVICE_COMPOSITION_SPEC.md | Deployable Service Definitions Composition Specification | DRAFT enables **Enterprise-Grade Vibe Coding** by turning static architecture specifications into composable, standar... |
 | framework/docs/bring-your-own-agent.md | Bring Your Own Agent | How a company gives its own AI agent the Draftsman capability by loading the DRAFT skills, with no DRAFT-operated agent |
 | framework/docs/capabilities.md | Capabilities | A Capability is a first-class framework object that names an architecture |
 | framework/docs/company-vocabulary.md | Company Vocabulary | Company vocabulary lists are optional governed lists in `.draft/workspace.yaml`. |
@@ -97,7 +97,7 @@ the selected framework schemas/configurations, provider packs, and workspace YAM
 | framework/docs/sdp-completion-interview.md | SDP Completion Interview | The SDP Completion Interview is a structured protocol for enriching an existing |
 | framework/docs/security-and-compliance-controls.md | Security And Compliance RequirementGroups | DRAFT treats compliance as an explicitly activated authoring and validation layer. |
 | framework/docs/setup-mode.md | Draftsman Setup Mode | Setup mode is the first-run Draftsman conversation for a company DRAFT |
-| framework/docs/shared-services-onboarding.md | Shared Services Onboarding Guide | As a Shared Services representative, you are accountable for the **shared-services layer** of the architecture catalog. |
+| framework/docs/shared-services-onboarding.md | Shared Services Onboarding Guide | As a Shared Services representative, you are accountable for the **service definitions** of the architecture catalog. |
 | framework/docs/skill-and-command-audit.md | Skill and Slash-Command Audit (#521) | Which /draft verbs and Draftsman skills are kept, changed, added or removed, and the documentation claims that promis... |
 | framework/docs/software-deployment-patterns.md | SoftwareDeploymentPatterns | A SoftwareDeploymentPattern is a declaration that a specific product is intended |
 | framework/docs/standards.md | Deployable Objects | DRAFT previously used the word "Standard" for reusable deployable building |
@@ -204,7 +204,7 @@ These YAML files are framework-owned base configurations. Company workspaces add
 | 01KQQ4Q027-SS2K | ReferenceArchitecture RequirementGroup | requirement_group | reference-architecture, requirement-group, definition | Structured checklist of required questions and answers used to define a complete and correct ReferenceArchitecture. | framework/configurations/requirement-groups/requirement-group-reference-architecture.yaml |
 | 01KQQ4Q027-K5DR | Service Behavior RequirementGroup | requirement_group | service, requirement-group, definition | Structured checklist of required questions and answers used to define complete and correct self-managed Runtime and N... | framework/configurations/requirement-groups/requirement-group-runtime-service.yaml |
 | 01KQQ4Q027-FKRM | SaaS Delivery RequirementGroup | requirement_group | saas, requirement-group, definition | Structured requirements used when a Runtime, Data Store, or NetworkService is consumed as a vendor-managed external s... | framework/configurations/requirement-groups/requirement-group-saas-delivery.yaml |
-| 01KT0VM061-CRN7 | Service Capability RequirementGroup | requirement_group | service, capability, requirement-group, definition | Self-declared capability requirements for shared service objects. When a RuntimeService, DataStoreService, or Network... | framework/configurations/requirement-groups/requirement-group-service-capability.yaml |
+| 01KT0VM061-CRN7 | Service Capability RequirementGroup | requirement_group | service, capability, requirement-group, definition | Self-declared capability requirements for service definitions. When a RuntimeService, DataStoreService, or NetworkSer... | framework/configurations/requirement-groups/requirement-group-service-capability.yaml |
 | 01KSF29JTP-SRVE | Service Engineering Practices RequirementGroup | requirement_group | service, requirement-group, engineering, optional | Optional checklist for self-managed Runtime and NetworkServices covering advanced observability and runtime patterns.... | framework/configurations/requirement-groups/requirement-group-service-engineering.yaml |
 | 01KQQ4Q027-VK45 | SoftwareDeploymentPattern RequirementGroup | requirement_group | software-deployment-pattern, requirement-group, definition | Structured checklist of required questions and answers used to define a complete and correct software deployment patt... | framework/configurations/requirement-groups/requirement-group-software-deployment-pattern.yaml |
 | 01KTWS3D6T-ABD1 | AI & Machine Learning | domain |  | Strategic domain covering model training, inference serving, vector storage, and AI gateway routing. Capabilities in... | framework/configurations/domains/ai-ml.yaml |

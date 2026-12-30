@@ -2226,7 +2226,7 @@
       "name": "Service Capability RequirementGroup",
       "type": "requirement_group",
       "catalogStatus": "complete",
-      "description": "Self-declared capability requirements for shared service objects. When a RuntimeService, DataStoreService, or NetworkService declares a native DRAFT capability in its capabilities list, the matching requirement here demands that the service document how that capability is delivered and ties it to an approved TechnologyComponent or a committed DecisionRecord. Every requirement is conditional on the service self-declaring the capability, so services that do not provide a capability are never asked about it. This group applies across all delivery models.\n"
+      "description": "Self-declared capability requirements for service definitions. When a RuntimeService, DataStoreService, or NetworkService declares a native DRAFT capability in its capabilities list, the matching requirement here demands that the service document how that capability is delivered and ties it to an approved TechnologyComponent or a committed DecisionRecord. Every requirement is conditional on the service self-declaring the capability, so services that do not provide a capability are never asked about it. This group applies across all delivery models.\n"
     },
     {
       "uid": "01KSF29JTP-SRVE",

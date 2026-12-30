@@ -51,7 +51,7 @@ The central workspace posts findings somewhere neutral (a ticketing system, a ma
 Why this option:
 
 * No new credentials: the central side never touches product repositories; each product reads only what is addressed to it, with access it already has.
-* Requests live next to the catalog objects they are about, so the central catalog can show "open requests" per product and per shared service.
+* Requests live next to the catalog objects they are about, so the central catalog can show "open requests" per product and per service definition.
 * The product team decides when and how to change its own source of truth, and the change arrives through the already tested forward path.
 
 ## 4. Who Owns the Return Path
@@ -59,7 +59,7 @@ Why this option:
 | Step | Owner |
 | --- | --- |
 | Raising a review finding | The reviewer (Draft Admin or architecture reviewer) who found it |
-| Raising a shared-service update | The platform team that owns the shared service; a Draft Admin approves the generated per-product requests |
+| Raising a service-definition update | The platform team that owns the service definition; a Draft Admin approves the generated per-product requests |
 | Reviewing and merging requests into the central catalog | Draft Admins (normal pull request review on `drafting-table`) |
 | Bringing open requests into the product repository | The product team, through the return-path workflow in its own repository (it runs with the product's own credentials, so the product team owns it) |
 | Changing product content | The product team, in its own repository; the central workspace never edits it |
@@ -74,14 +74,14 @@ In short: **the central side owns asking, the product team owns changing, and no
 * **Tool**: `sdp_sync.py requests --repository OWNER/NAME` lists open requests for a product from the central repository's contents (read with the App token); `sdp_sync.py open-issue` turns them into one issue body in the product repository. Both tested with fake API clients, like `await-result`.
 * **Template**: a third template, `product-repo-requests.yml.tmpl`, reusing the sender's App token step and `permissions: issues: write` on the product repository's own `GITHUB_TOKEN`.
 * **Receiver**: after a verified sync, mark requests resolved when their condition holds, in the same sync pull request.
-* **Discovery for shared-service updates**: a small generator that, given a shared-service UID and a reason, writes one request per product cache that references it, for a Draft Admin to review as a single pull request.
+* **Discovery for service-definition updates**: a small generator that, given a service-definition UID and a reason, writes one request per product cache that references it, for a Draft Admin to review as a single pull request.
 
 ## 6. Open Questions
 
 1. Extend `decision_record` or add `change_request`? A new type keeps decision records meaning "a decision was made"; extending avoids a schema addition.
 2. How is "satisfied" checked: a fixed set of machine-checkable conditions (object exists, reference removed, field set), with everything else closed by the product team?
 3. Issue only, or also a suggested pull request for mechanical changes (UID renames, retired vocabulary)? A suggested pull request is helpful but means the tool edits product YAML.
-4. Should a request with a deadline (a shared service being retired) fail the product's sync after the deadline, or only warn?
+4. Should a request with a deadline (a service definition being retired) fail the product's sync after the deadline, or only warn?
 5. Where do product teams without GitHub Issues receive requests?
 
 ## 7. Non-Goals

@@ -1,4 +1,4 @@
-# Deployable Shared Services Composition Specification
+# Deployable Service Definitions Composition Specification
 
 ## Executive Overview
 
@@ -8,12 +8,12 @@ DRAFT enables **Enterprise-Grade Vibe Coding** by turning static architecture sp
 
 ---
 
-## 1. Shared Service Provisioning Models
+## 1. Service Definition Provisioning Models
 
-Every shared service object in the catalog (`host`, `runtime_service`, `data_store_service`, `network_service`, `ai_gateway`) declares a `provisioningModel`:
+Every service definition in the catalog (`host`, `runtime_service`, `data_store_service`, `network_service`, `ai_gateway`) declares a `provisioningModel`:
 
 ### A. `deployable`
-- **Definition**: A company-approved shared service backed by a versioned, test-verified IaC module or package repository.
+- **Definition**: A company-approved service definition backed by a versioned, test-verified IaC module or package repository.
 - **Contract**: Must declare a `deployablePackage` block:
   ```yaml
   provisioningModel: deployable
@@ -23,12 +23,12 @@ Every shared service object in the catalog (`host`, `runtime_service`, `data_sto
     version: v2.4.0
     modulePath: modules/encrypted-table
   ```
-- **Capability**: Enables products to be automatically composed and deployed end-to-end. SDPs composed entirely of `deployable` shared services can reach `catalogStatus: complete` and be certified as `deployment-ready`.
+- **Capability**: Enables products to be automatically composed and deployed end-to-end. SDPs composed entirely of `deployable` service definitions can reach `catalogStatus: complete` and be certified as `deployment-ready`.
 
 ### B. `reference-only`
 - **Definition**: Legacy technology standards, SaaS platforms, or "acceptable use" platforms that have no automated IaC provisioning modules or repos.
 - **Contract**: Does not contain a `deployablePackage`.
-- **Capability**: Satisfies `RequirementGroups` for compliance, audit, and governance documentation. However, any SDP that relies on a `reference-only` shared service is **automatically capped at `catalogStatus: documentation`** (or `incomplete`/`stub`) by `framework/tools/validate.py` and cannot be marked `deployment-ready`.
+- **Capability**: Satisfies `RequirementGroups` for compliance, audit, and governance documentation. However, any SDP that relies on a `reference-only` service definition is **automatically capped at `catalogStatus: documentation`** (or `incomplete`/`stub`) by `framework/tools/validate.py` and cannot be marked `deployment-ready`.
 
 ---
 
@@ -56,7 +56,7 @@ DRAFT reuses the existing **Pattern 2 Least-Privilege Sync** architecture (`.dra
 ### Composition Resolution Steps
 
 1. **Graph Traversal**: The composition engine inspects the product's `.draft/sdp.yaml` to identify all referenced `serviceGroups`, `substrates`, and `deployableObjects`.
-2. **Package Extraction**: For each referenced shared service UID, `compose_iac.py` fetches the catalog object's `deployablePackage` metadata.
+2. **Package Extraction**: For each referenced service definition UID, `compose_iac.py` fetches the catalog object's `deployablePackage` metadata.
 3. **Module Ingestion**: The engine pulls the declared versioned module (e.g. `github.com/internal-org/terraform-aws-dynamodb?ref=v2.4.0`).
 4. **Variable Binding**: Input variables declared in the SDP (e.g. `replicaCount`, `autoscaling`, `instance`) are bound to the module's parameters.
 5. **Output Generation**: Emits deterministic IaC manifests (e.g., `infra/generated/main.tf` or `infra/generated/helm-values.yaml`) directly into the product repository.

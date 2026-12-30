@@ -52,7 +52,7 @@ Framework-level ReferenceArchitectures use capability slots to describe the role
 
 When an engineer starts a SoftwareDeploymentPattern, the Draftsman should ask early: “Which reference architecture are you building on?” The selected ReferenceArchitecture pre-populates the slot checklist, drives the question sequence, points to applicable RequirementGroups, and identifies common decisions for the pattern.
 
-If a slot requires a shared service type and the company catalog does not yet contain one, scaffold a placeholder deployable service with `catalogStatus: stub` and the schema's `defaultOwnerRole` (typically `shared-services`) rather than letting the product team directly own or deploy a raw TechnologyComponent.
+If a slot requires a service definition type and the company catalog does not yet contain one, scaffold a placeholder deployable service with `catalogStatus: stub` and the schema's `defaultOwnerRole` (typically `shared-services`) rather than letting the product team directly own or deploy a raw TechnologyComponent.
 
 ### Filled Edge Slots
 

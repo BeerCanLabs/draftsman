@@ -149,7 +149,7 @@ requirementImplementation:
     - field
   fieldTypes:
     criteria: dict
-aiHint: A Host defines a deployable operational platform built from an operating system, compute platform, and required operational capabilities.
+aiHint: A Host is a service definition (formerly shared service) for a deployable operational platform built from an operating system, compute platform, and required operational capabilities.
 fieldDescriptions:
   schemaVersion: Use the schema version string supported by this framework release, normally "1.0".
   type: Use host exactly.

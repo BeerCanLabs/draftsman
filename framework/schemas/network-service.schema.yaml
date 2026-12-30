@@ -236,7 +236,7 @@ fieldDescriptions:
   lifecycleStatus: Use candidate, preferred, existing-only, deprecated, or retired for this network service.
   aliases: List prior or alternate human-readable names that should resolve to this object.
 aiHint: >
-  A NetworkService represents intrinsic network or traffic-control behavior: routing, switching,
+  A NetworkService is a service definition (formerly shared service) for intrinsic network or traffic-control behavior: routing, switching,
   segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, and traffic
   inspection. Do not choose this type merely because something is in a perimeter or edge zone; choose
   it because the artifact's intrinsic behavior is network or traffic control. Perimeter, external

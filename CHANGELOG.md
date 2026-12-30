@@ -1,3 +1,26 @@
+## Unreleased
+
+### Compatibility Impact
+
+- The shared services category is now displayed as service definitions in docs, skills, the browser, and schema descriptions. Existing catalogs keep working: `catalog/shared-services`, the `shared-services` owner role, and `paths.serviceDefinitionsFolder` stay the supported identifiers. No forced migration.
+
+### Added
+
+- Validator NOTE `shared-services is an alias for service definitions`, printed at most once when a catalog uses the default `catalog/shared-services` folder or an object that sets `ownerRole: shared-services`. The NOTE does not change the exit code.
+
+### Changed
+
+- Docs, the user manual, skills, browser labels, template guidance, and schema descriptions name the category service definitions. Technology components stay technology components, and reference architectures stay in `catalog/governance/reference-architectures/`.
+- Browser catalog navigation lists hosts, runtime services, data store services, and network services under Service Definitions. Technology components remain under Supporting Content > Technology Components. The home grouping Platform & Shared Services keeps its name.
+
+### Fixed
+
+- None. The NOTE is informational; this release does not correct a prior validator defect.
+
+### Migration Notes
+
+- No catalog change is required. Keep files in `catalog/shared-services/` and keep using the `shared-services` owner role. `catalog/service-definitions` is not read automatically, and `service-definitions` is not an owner role. Set `paths.serviceDefinitionsFolder` only when the definitions folder is not the default alias.
+
 ## 1.28.1 - 2026-12-28
 
 ### Compatibility Impact

@@ -7,7 +7,7 @@
 # Three DRAFT roles map to three ownership tiers:
 #
 #   draft-admins     — workspace config, vocabulary, requirement groups
-#   shared-services  — shared technology catalog (tech components, runtime
+#   shared-services  — service definitions catalog alias (tech components, runtime
 #                      services, hosts, data store services, network services)
 #   engineering      — product components, data components, SDPs
 #
@@ -20,8 +20,9 @@ configurations/                          @YOUR-ORG/draft-admins
 catalog/governance/                      @YOUR-ORG/draft-admins
 
 # ── Shared Services ─────────────────────────────────────────────────────────
-# Owns the shared technology catalog. Engineering teams reference these objects
-# in their SDPs; they do not modify them directly.
+# Owns service definitions and technology components. Engineering teams reference these objects
+# in their SDPs; they do not modify them directly. The catalog/shared-services folder and
+# shared-services owner role remain the supported aliases.
 
 catalog/shared-services/technology-components/  @YOUR-ORG/shared-services
 catalog/shared-services/runtime-services/        @YOUR-ORG/shared-services

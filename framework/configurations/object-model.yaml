@@ -255,7 +255,7 @@ relationships:
     label: serviceGroups
     style: dashed
     color: teal
-    routing: stub_down            # indicates SDP describes shared services objects below
+    routing: stub_down            # indicates SDP describes service definitions below
 
   - id: product-component-deployed-on-runtime
     from: product_component
