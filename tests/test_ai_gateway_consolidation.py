@@ -490,7 +490,7 @@ class AiGatewayConsolidationTests(unittest.TestCase):
     def test_workspace_under_docs_or_tools_directory_still_lists_gateways(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for parent_name in ("docs", "tools"):
+        for parent_name in ("docs", "tools", "schemas", "adrs", ".github"):
             workspace = Path(tmp.name) / parent_name / "adopter-ws"
             path = workspace / "catalog" / "shared-services" / "network-services" / "ai-gateway-enterprise.yaml"
             write_yaml(path, gateway())

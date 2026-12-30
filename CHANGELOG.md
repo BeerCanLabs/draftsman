@@ -30,7 +30,7 @@
 
 - Host compute-type, product-component runtime-requirement, and SaaS/appliance compliance-certification requirements now name fields the schemas declare, so authors are not asked for answers the schema contract omitted.
 - The `model-routing` field mechanism now names the declared `modelRouting` field on `network_service`.
-- `draft migrate --ai-gateway` scans catalog files relative to the catalog root, so a workspace whose filesystem path contains `docs` or `tools` still lists and rewrites `ai_gateway` objects.
+- `draft migrate --ai-gateway` skips `docs`, `tools`, and similar directory names only on the path relative to the workspace root, so a workspace whose filesystem path contains those names still lists and rewrites `ai_gateway` objects.
 
 ### Migration Notes
 

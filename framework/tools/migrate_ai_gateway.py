@@ -34,13 +34,17 @@ def catalog_roots(workspace: Path) -> list[Path]:
     return roots
 
 
-def iter_yaml_files(roots: list[Path]) -> list[Path]:
+def iter_yaml_files(workspace: Path, roots: list[Path]) -> list[Path]:
     files: list[Path] = []
+    workspace = workspace.resolve()
     for root in roots:
         for path in sorted(root.rglob("*")):
             if not path.is_file() or path.suffix.lower() not in {".yaml", ".yml"}:
                 continue
-            if any(part in SKIP_DIR_NAMES for part in path.relative_to(root).parts):
+            # Skip only on the path inside the workspace. Absolute parents such as
+            # /tmp/docs/adopter-ws must not hide catalog files.
+            relative_parts = path.resolve().relative_to(workspace).parts
+            if any(part in SKIP_DIR_NAMES for part in relative_parts):
                 continue
             files.append(path)
     return files
@@ -99,7 +103,7 @@ def collect_changes(workspace: Path) -> tuple[list[tuple[str, Path, dict[str, An
     if not roots:
         return [], f"Catalog directory not found in {workspace}"
     planned: list[tuple[str, Path, dict[str, Any], bool]] = []
-    for path in iter_yaml_files(roots):
+    for path in iter_yaml_files(workspace, roots):
         try:
             obj = load_mapping(path)
         except Exception as exc:  # noqa: BLE001
