@@ -1,4 +1,4 @@
-## Unreleased
+## 1.29.0 - 2026-12-30
 
 ### Compatibility Impact
 
