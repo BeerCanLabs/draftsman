@@ -58,7 +58,7 @@ def resolved_domain_name(capability: dict[str, Any], registry: dict[str, dict[st
 
 def domain_label_disagrees(label: dict[str, Any], domain: dict[str, Any]) -> bool:
     """Exact comparison of name and icon; two absent icons agree."""
-    if trimmed_name(label.get("name")) != trimmed_name(domain.get("name")):
+    if str(label.get("name") or "") != str(domain.get("name") or ""):
         return True
     label_icon = label.get("icon")
     domain_icon = domain.get("icon")

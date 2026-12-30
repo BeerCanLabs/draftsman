@@ -172,6 +172,20 @@ class SchemaAndValidationTests(unittest.TestCase):
         result = run(VALIDATE, ["--workspace", str(ws.root)])
         self.assertNotIn("domainLabel differs", result.stdout)
 
+    def test_whitespace_only_name_difference_warns(self) -> None:
+        ws = sample_workspace()
+        self.addCleanup(ws.close)
+        cap = ws.root / "catalog/governance/capabilities/relational-storage.yaml"
+        cap_data = yaml.safe_load(cap.read_text(encoding="utf-8"))
+        cap_data["domainLabel"] = {"name": "Data ", "icon": "data"}
+        write_yaml(cap, cap_data)
+        result = run(VALIDATE, ["--workspace", str(ws.root)])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            "WARNING 01JEXAMP10-CAP9 domainLabel differs from domain 01JEXAMP10-D0M1: using domainLabel",
+            result.stdout,
+        )
+
 
 class MigrationTests(unittest.TestCase):
     def test_dry_run_writes_nothing_and_lists_changes(self) -> None:
