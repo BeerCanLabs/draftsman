@@ -13,7 +13,7 @@ The sync pipeline moves a product's SDP and catalog objects one way: from the pr
 Some changes start centrally and need to reach a product:
 
 1. **A review finding.** A Draft Admin or architecture reviewer reads a product's SDP in the central catalog and asks for a change ("this data component needs an encryption decision record", "this listener should use the shared ingress").
-2. **A shared-service update.** A platform team changes, deprecates or retires something products depend on (a runtime, a data store service, a reference architecture), and every product that references it needs to act.
+2. **A service-definition update.** A platform team changes, deprecates or retires something products depend on (a runtime, a data store service, a reference architecture), and every product that references it needs to act.
 3. **A central correction.** A UID is renamed or merged, a vocabulary value is retired, or a validation rule tightens, and product content must follow.
 
 Today there is no path back. Editing the cached copy centrally does nothing useful: the next sync overwrites it. The only channel is out-of-band (a chat message or a ticket), so central changes are easy to lose and impossible to track.

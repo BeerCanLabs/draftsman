@@ -185,7 +185,7 @@ requirementImplementation:
     - field
   fieldTypes:
     criteria: dict
-aiHint: An AI Gateway represents deployable AI/LLM traffic routing, prompt safety, filtering, token rate-limiting, and proxying behavior. Use vendorGovernance for data-residency and SLA fields when deliveryModel is saas, paas, or appliance.
+aiHint: An AI Gateway is a service definition (formerly shared service) for deployable AI/LLM traffic routing, prompt safety, filtering, token rate-limiting, and proxying behavior. Use vendorGovernance for data-residency and SLA fields when deliveryModel is saas, paas, or appliance.
 fieldDescriptions:
   schemaVersion: Use the schema version string supported by this framework release, normally "1.0".
   uid: Use the generated opaque UID for object identity. Do not edit it for display-name, product-name, or taxonomy changes.

@@ -125,7 +125,7 @@ The Draftsman is delivered as portable skills, not as a deployed agent. `framewo
 - [AI framework index](AI_INDEX.md)
 - [User manual](framework/docs/user-manual.md)
 - [Draftsman instructions for AI](framework/docs/draftsman.md)
-- [Shared Services composition spec](framework/docs/SHARED_SERVICE_COMPOSITION_SPEC.md)
+- [Service definitions composition spec](framework/docs/SHARED_SERVICE_COMPOSITION_SPEC.md)
 - [Composition roadmap](framework/docs/COMPOSITION_ROADMAP.md)
 - [Engineering onboarding tutorial](framework/docs/engineering-onboarding.md)
 - [Shared Services onboarding tutorial](framework/docs/shared-services-onboarding.md)

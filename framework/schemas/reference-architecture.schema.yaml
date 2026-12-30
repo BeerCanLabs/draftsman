@@ -117,7 +117,7 @@ deployableObjectEntry:
       capability slots rather than company-specific catalog refs.
     slot: Stable kebab-case role name for this capability slot, such as
       application-runtime, managed-data-store, or api-gateway. The Draftsman uses
-      slot names to ask onboarding questions and to scaffold missing shared-service
+      slot names to ask onboarding questions and to scaffold missing service-definition
       placeholders.
 capabilitySlotRequirement:
   fieldDescriptions:

@@ -10,7 +10,7 @@
 
 ### Changed
 
-- Docs, the user manual, skills, browser labels, template guidance, and schema descriptions name the category service definitions. Technology components stay technology components, and reference architectures stay in `catalog/governance/reference-architectures/`.
+- Docs, the user manual, skills, browser labels, template guidance, schema descriptions, and the object-model diagram name the category service definitions. Technology components stay technology components, and reference architectures stay in `catalog/governance/reference-architectures/`.
 - Browser catalog navigation lists hosts, runtime services, data store services, and network services under Service Definitions. Technology components remain under Supporting Content > Technology Components. The home grouping Platform & Shared Services keeps its name.
 
 ### Fixed

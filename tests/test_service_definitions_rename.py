@@ -207,6 +207,16 @@ class DisplayNameTests(unittest.TestCase):
         changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("Shared Services Objects", changelog)
         self.assertTrue((REPO_ROOT / "framework" / "docs" / "shared-services-onboarding.md").is_file())
+        object_model = (REPO_ROOT / "framework" / "configurations" / "object-model.yaml").read_text(encoding="utf-8")
+        self.assertIn("label: SERVICE DEFINITIONS", object_model)
+        self.assertNotIn("SHARED SERVICES OBJECTS", object_model)
+        svg = (REPO_ROOT / "docs" / "assets" / "draft-object-model.svg").read_text(encoding="utf-8")
+        self.assertIn("SERVICE DEFINITIONS", svg)
+        self.assertNotIn("SHARED SERVICES OBJECTS", svg)
+        self.assertIn("TECHNOLOGY COMPONENTS", svg)
+        manual = (REPO_ROOT / "framework" / "docs" / "user-manual.md").read_text(encoding="utf-8")
+        governance = manual.split("#### 3a.4 Governance objects", 1)[1].split("#### 3a.5", 1)[0]
+        self.assertNotIn("TechnologyComponent", governance)
 
 
 class AliasValidationTests(WorkspaceMixin, unittest.TestCase):

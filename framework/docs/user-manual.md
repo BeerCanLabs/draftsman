@@ -158,7 +158,6 @@ TechnologyComponents are technology components, not service definitions. They st
 | RequirementGroup | A requirement set that asks questions, defines acceptable evidence, and validates object completeness. |
 | Domain | A strategy grouping for related capabilities. |
 | ReferenceArchitecture | A reusable deployment approach that SoftwareDeploymentPatterns may follow. It is not a service definition. |
-| TechnologyComponent | A technology component: a governed vendor product, operating system, compute platform, agent, appliance product, software package, or product/version building block. It is not a service definition. |
 | DecisionRecord | A record of a known risk, accepted decision, mitigation, or follow-up. |
 | DraftingSession | A machine-readable work-in-progress record for partial authoring sessions. |
 | ObjectPatch | A workspace overlay that deep-merges selected company fields into a framework-owned object. |

@@ -18,7 +18,7 @@ and interacts with the Draftsman differently.
 | Role | What they own | How they start |
 |---|---|---|
 | **Draft Admins** | Workspace configuration — vocabulary lists, RequirementGroups, ReferenceArchitectures, business taxonomy, governance rules | Run setup mode once to configure the workspace |
-| **Shared Services** | Shared infrastructure — Hosts, RuntimeServices, DataStoreServices, NetworkServices, TechnologyComponents | Regular Draftsman session; author reusable building blocks |
+| **Shared Services** | Service definitions and technology components — Hosts, RuntimeServices, DataStoreServices, NetworkServices, TechnologyComponents | Regular Draftsman session; author reusable building blocks |
 | **Engineering** | Product content — ProductComponents, DataComponents, SDPs | Regular Draftsman session; describe their service and the Draftsman handles the rest |
 
 Engineering and Shared Services never use setup mode. They connect their AI
@@ -86,7 +86,7 @@ ongoing work is governance maintenance:
 
 ### Shared Services
 
-Authors and maintains the shared infrastructure layer. Their work unlocks
+Authors and maintains service definitions and technology components. Their work unlocks
 Engineering work — Engineering cannot reference a Host that does not exist.
 Shared Services typically works ahead of Engineering onboarding:
 

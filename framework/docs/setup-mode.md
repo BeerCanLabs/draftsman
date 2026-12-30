@@ -347,8 +347,8 @@ Questions:
 > Which GitHub team represents Draft Admins (governs workspace config,
 > vocabulary, and requirement groups)?
 
-> Which GitHub team represents Shared Services (owns the shared technology
-> catalog)?
+> Which GitHub team represents Shared Services (owns service definitions
+> and technology components)?
 
 > Which engineering teams need CODEOWNERS lines, and what are their GitHub team
 > slugs?

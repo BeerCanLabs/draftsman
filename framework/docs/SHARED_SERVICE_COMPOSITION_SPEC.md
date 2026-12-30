@@ -42,7 +42,7 @@ DRAFT reuses the existing **Pattern 2 Least-Privilege Sync** architecture (`.dra
  └────────────────────┬────────────────────┘         └────────────────────┬─────────────────────┘
                       │                                                   │
                       │ 1. Local Draftsman Session                        │
-                      │    Resolves Shared Service UIDs                  │
+                      │    Resolves Service Definition UIDs              │
                       ├───────────────────────────────────────────────────┤
                       │    Fetches `deployablePackage` Contracts ◄───────┤
                       │                                                   │
