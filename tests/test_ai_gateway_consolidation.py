@@ -44,7 +44,7 @@ def write_yaml(path: Path, data: dict) -> None:
 def gateway(**overrides) -> dict:
     obj = {
         "schemaVersion": "1.0",
-        "uid": "01JEXAMPL0-AIG1",
+        "uid": "01JEXAMP10-A1G1",
         "type": "ai_gateway",
         "name": "Enterprise AI Gateway",
         "deliveryModel": "paas",
@@ -62,7 +62,7 @@ def gateway(**overrides) -> dict:
 def network_service(**overrides) -> dict:
     obj = {
         "schemaVersion": "1.0",
-        "uid": "01JEXAMPL0-NET1",
+        "uid": "01JEXAMP10-NET1",
         "type": "network_service",
         "name": "Edge Load Balancer",
         "deliveryModel": "paas",
@@ -119,7 +119,7 @@ class AiGatewayConsolidationTests(unittest.TestCase):
         self.assertIn("network_service", self.ai_group["appliesTo"])
         self.assertIn("ai_gateway", self.ai_group["appliesTo"])
         migrated = network_service(
-            uid="01JEXAMPL0-AIG1",
+            uid="01JEXAMP10-A1G1",
             name="Enterprise AI Gateway",
             capabilities=[AI_CAP],
         )
@@ -192,14 +192,16 @@ class AiGatewayConsolidationTests(unittest.TestCase):
         write_yaml(path, gateway())
         result = self.run_validate(workspace)
         combined = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, combined)
         self.assertIn("WARNING deprecated type ai_gateway: migrate to network_service with the AI Gateway capability", combined)
+        self.assertNotIn("FAIL catalog/shared-services/network-services/ai-gateway-enterprise.yaml", combined)
         self.assertEqual(applied_requirement_ids(self.ai_group, gateway()), list(AI_REQS))
         self.assertEqual(applied_requirement_ids(self.net_group, gateway()), [])
         self.assertTrue(load_yaml(AI_SCHEMA).get("deprecated"))
 
     def test_migrated_gateway_with_model_routing_applies_ai_requirements_only(self) -> None:
         obj = network_service(
-            uid="01JEXAMPL0-AIG1",
+            uid="01JEXAMP10-A1G1",
             name="Enterprise AI Gateway",
             capabilities=[AI_CAP],
             modelRouting="Routes to approved models with failover",
@@ -222,7 +224,7 @@ class AiGatewayConsolidationTests(unittest.TestCase):
         before = path.read_text(encoding="utf-8")
         result = self.run_draft(workspace, "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("01JEXAMPL0-AIG1  catalog/shared-services/network-services/ai-gateway-enterprise.yaml", result.stdout)
+        self.assertIn("01JEXAMP10-A1G1  catalog/shared-services/network-services/ai-gateway-enterprise.yaml", result.stdout)
         self.assertIn("ai_gateway -> network_service, + capabilities 01KTWS3D6T-5TAZ, uid kept", result.stdout)
         self.assertIn("1 object would change", result.stdout)
         self.assertEqual(path.read_text(encoding="utf-8"), before)
@@ -238,7 +240,7 @@ class AiGatewayConsolidationTests(unittest.TestCase):
         self.assertTrue(path.exists())
         migrated = load_yaml(path)
         self.assertEqual(migrated["type"], "network_service")
-        self.assertEqual(migrated["uid"], "01JEXAMPL0-AIG1")
+        self.assertEqual(migrated["uid"], "01JEXAMP10-A1G1")
         self.assertEqual(migrated["name"], "Enterprise AI Gateway")
         self.assertEqual(migrated["description"], "Shared LLM proxy")
         self.assertEqual(migrated["tags"], ["ai"])
@@ -258,10 +260,10 @@ class AiGatewayConsolidationTests(unittest.TestCase):
     def test_existing_capability_is_not_duplicated(self) -> None:
         workspace = self.workspace()
         path = workspace / "catalog" / "shared-services" / "ai-gateway-partner.yaml"
-        write_yaml(path, gateway(uid="01JEXAMPL0-AIG2", name="Partner AI Gateway", capabilities=[AI_CAP]))
+        write_yaml(path, gateway(uid="01JEXAMP10-A1G2", name="Partner AI Gateway", capabilities=[AI_CAP]))
         result = self.run_draft(workspace, "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("01JEXAMPL0-AIG2  catalog/shared-services/ai-gateway-partner.yaml", result.stdout)
+        self.assertIn("01JEXAMP10-A1G2  catalog/shared-services/ai-gateway-partner.yaml", result.stdout)
         self.assertIn("ai_gateway -> network_service, uid kept", result.stdout)
         self.assertNotIn("+ capabilities", result.stdout)
 
@@ -269,15 +271,15 @@ class AiGatewayConsolidationTests(unittest.TestCase):
         workspace = self.workspace()
         write_yaml(
             workspace / "catalog" / "shared-services" / "network-services" / "b.yaml",
-            gateway(uid="01JEXAMPL0-AIG2", name="Second"),
+            gateway(uid="01JEXAMP10-A1G2", name="Second"),
         )
         write_yaml(
             workspace / "catalog" / "shared-services" / "network-services" / "a.yaml",
-            gateway(uid="01JEXAMPL0-AIG1", name="First"),
+            gateway(uid="01JEXAMP10-A1G1", name="First"),
         )
         result = self.run_draft(workspace, "--dry-run")
-        first = result.stdout.index("01JEXAMPL0-AIG1")
-        second = result.stdout.index("01JEXAMPL0-AIG2")
+        first = result.stdout.index("01JEXAMP10-A1G1")
+        second = result.stdout.index("01JEXAMP10-A1G2")
         self.assertLess(first, second)
         self.assertIn("2 objects would change", result.stdout)
 
@@ -310,7 +312,7 @@ class AiGatewayConsolidationTests(unittest.TestCase):
             ra_path,
             {
                 "schemaVersion": "1.0",
-                "uid": "01JEXAMPL0-RA01",
+                "uid": "01JEXAMP10-RA01",
                 "type": "reference_architecture",
                 "name": "AI Pattern",
                 "catalogStatus": "incomplete",
@@ -320,7 +322,7 @@ class AiGatewayConsolidationTests(unittest.TestCase):
                         "name": "AI Gateway Tier",
                         "deployableObjects": [
                             {
-                                "ref": "01JEXAMPL0-AIG1",
+                                "ref": "01JEXAMP10-A1G1",
                                 "diagramTier": "utility",
                             }
                         ],
@@ -335,8 +337,13 @@ class AiGatewayConsolidationTests(unittest.TestCase):
         self.assertEqual(ra_path.read_text(encoding="utf-8"), ra_before)
         self.assertEqual(RA_FILE.read_text(encoding="utf-8"), community_before)
         migrated = load_yaml(gateway_path)
-        self.assertEqual(migrated["uid"], "01JEXAMPL0-AIG1")
+        self.assertEqual(migrated["uid"], "01JEXAMP10-A1G1")
         self.assertEqual(migrated["type"], "network_service")
+        validation = self.run_validate(workspace)
+        combined = validation.stdout + validation.stderr
+        self.assertEqual(validation.returncode, 0, combined)
+        self.assertNotIn("unknown object '01JEXAMP10-A1G1'", combined)
+        self.assertIn("PASS", combined)
 
     def test_browser_lists_migrated_gateway_under_network_services(self) -> None:
         workspace = self.workspace()
@@ -364,7 +371,7 @@ class AiGatewayConsolidationTests(unittest.TestCase):
         text = (out.parent / "assets" / "browser-data.js").read_text(encoding="utf-8")
         data = json.loads(text[text.index("{") : text.rindex("}") + 1])
         objects = {item["uid"]: item for item in data["objects"]}
-        migrated = objects["01JEXAMPL0-AIG1"]
+        migrated = objects["01JEXAMP10-A1G1"]
         self.assertEqual(migrated["type"], "network_service")
         self.assertTrue(migrated["typeLabel"].startswith("NetworkService"))
         self.assertIn(AI_CAP, migrated["capabilities"])
@@ -398,7 +405,7 @@ class AiGatewayConsolidationTests(unittest.TestCase):
         text = (out.parent / "assets" / "browser-data.js").read_text(encoding="utf-8")
         data = json.loads(text[text.index("{") : text.rindex("}") + 1])
         objects = {item["uid"]: item for item in data["objects"]}
-        legacy = objects["01JEXAMPL0-AIG1"]
+        legacy = objects["01JEXAMP10-A1G1"]
         self.assertEqual(legacy["type"], "ai_gateway")
         self.assertEqual(legacy["typeLabel"], "ai gateway")
         self.assertTrue(legacy["deprecatedType"])
@@ -420,7 +427,7 @@ class AiGatewayConsolidationTests(unittest.TestCase):
         write_yaml(gateway_path, gateway(serviceRole="instance"))
         component = {
             "schemaVersion": "1.0",
-            "uid": "01JEXAMPL0-CMP1",
+            "uid": "01JEXAMP10-CMP1",
             "type": "product_component",
             "name": "Chat App",
             "repoUrl": "https://github.com/example/chat",
@@ -432,22 +439,22 @@ class AiGatewayConsolidationTests(unittest.TestCase):
         write_yaml(workspace / "catalog" / "engineering" / "product-components" / "chat.yaml", component)
         sdp = {
             "schemaVersion": "1.0",
-            "uid": "01JEXAMPL0-SDP1",
+            "uid": "01JEXAMP10-SDP1",
             "type": "software_deployment_pattern",
             "name": "Chat Pattern",
             "catalogStatus": "incomplete",
             "lifecycleStatus": "candidate",
-            "serviceGroups": [{"name": "App", "deployableObjects": [{"ref": "01JEXAMPL0-CMP1", "diagramTier": "application"}]}],
+            "serviceGroups": [{"name": "App", "deployableObjects": [{"ref": "01JEXAMP10-CMP1", "diagramTier": "application"}]}],
         }
         write_yaml(workspace / "catalog" / "engineering" / "software-deployment-patterns" / "chat.yaml", sdp)
         rel = {
             "schemaVersion": "1.0",
-            "uid": "01JEXAMPL0-REL1",
+            "uid": "01JEXAMP10-RE01",
             "type": "relationship",
             "name": "Chat calls gateway",
             "catalogStatus": "complete",
-            "source": "01JEXAMPL0-CMP1",
-            "target": "01JEXAMPL0-AIG1",
+            "source": "01JEXAMP10-CMP1",
+            "target": "01JEXAMP10-A1G1",
             "label": "calls",
             "technology": "HTTPS",
             "direction": "synchronous",
@@ -456,7 +463,7 @@ class AiGatewayConsolidationTests(unittest.TestCase):
 
         def render() -> str:
             catalog = load_catalog(workspace)
-            model = generate_diagram.build_diagram_model(catalog, catalog["01JEXAMPL0-SDP1"], False)
+            model = generate_diagram.build_diagram_model(catalog, catalog["01JEXAMP10-SDP1"], False)
             return generate_diagram.render_deployment_svg(model)
 
         before = render()
@@ -476,8 +483,22 @@ class AiGatewayConsolidationTests(unittest.TestCase):
         )
         result = self.run_validate(workspace)
         combined = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, combined)
         self.assertIn("deprecated type ai_gateway", combined)
         self.assertNotIn("FAIL catalog/shared-services/network-services/ai-gateway-enterprise.yaml", combined)
+
+    def test_workspace_under_docs_or_tools_directory_still_lists_gateways(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for parent_name in ("docs", "tools"):
+            workspace = Path(tmp.name) / parent_name / "adopter-ws"
+            path = workspace / "catalog" / "shared-services" / "network-services" / "ai-gateway-enterprise.yaml"
+            write_yaml(path, gateway())
+            result = self.run_draft(workspace, "--dry-run")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("01JEXAMP10-A1G1  catalog/shared-services/network-services/ai-gateway-enterprise.yaml", result.stdout)
+            self.assertIn("1 object would change", result.stdout)
+            self.assertEqual(load_yaml(path)["type"], "ai_gateway")
 
 
 if __name__ == "__main__":

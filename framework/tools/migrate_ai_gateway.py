@@ -40,7 +40,7 @@ def iter_yaml_files(roots: list[Path]) -> list[Path]:
         for path in sorted(root.rglob("*")):
             if not path.is_file() or path.suffix.lower() not in {".yaml", ".yml"}:
                 continue
-            if any(part in SKIP_DIR_NAMES for part in path.parts):
+            if any(part in SKIP_DIR_NAMES for part in path.relative_to(root).parts):
                 continue
             files.append(path)
     return files
