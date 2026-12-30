@@ -565,7 +565,7 @@ def shape_for(obj: dict[str, Any]) -> str:
         return "round-rectangle"
     if obj["type"] == "technology_component":
         return "ellipse"
-    if obj["type"] == "network_service":
+    if obj["type"] in {"network_service", "ai_gateway"}:
         return "diamond"
     if obj["type"] in {"host", "runtime_service", "data_store_service"}:
         return "round-rectangle" if obj["type"] == "host" else "diamond"
@@ -593,6 +593,8 @@ def type_label_for(obj: dict[str, Any]) -> str:
     if obj["type"] == "network_service":
         delivery_model = str(obj.get("deliveryModel", "self-managed")).replace("-", " ").title()
         return f"NetworkService / {delivery_model}"
+    if obj["type"] == "ai_gateway":
+        return "ai gateway"
     if obj["type"] == "capability":
         return "Capability"
     if obj["type"] == "requirement_group":
@@ -993,9 +995,11 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                 "type": obj["type"],
                 "typeLabel": type_label_for(obj),
                 "filterType": filter_type_for(obj),
+                "deprecatedType": obj.get("type") == "ai_gateway",
                 "category": obj.get("category", ""),
                 "deliveryModel": obj.get("deliveryModel", ""),
                 "domain": obj.get("domain", ""),
+                "domainLabel": obj.get("domainLabel", {}) if isinstance(obj.get("domainLabel"), dict) else {},
                 "description": obj.get("description", ""),
                 "icon": obj.get("icon", "") if isinstance(obj.get("icon"), str) else "",
                 "version": obj.get("version", ""),
@@ -1011,7 +1015,21 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                 "productVersion": obj.get("productVersion", ""),
                 "classification": obj.get("classification", ""),
                 "platformDependency": obj.get("platformDependency", ""),
-                "capabilities": derived_domain_capabilities.get(object_id, []) if obj.get("type") == "domain" else obj.get("capabilities", []),
+                "capabilities": (
+                    [
+                        cap_uid
+                        for cap_uid, cap in registry.items()
+                        if cap.get("type") == "capability" and (
+                            str(cap.get("domain") or "") == object_id
+                            or (
+                                isinstance(cap.get("domainLabel"), dict)
+                                and str(cap["domainLabel"].get("name") or "").strip() == str(obj.get("name") or "").strip()
+                            )
+                        )
+                    ]
+                    if obj.get("type") == "domain"
+                    else obj.get("capabilities", [])
+                ),
                 "configurations": obj.get("configurations", []),
                 "networkPlacement": obj.get("networkPlacement", ""),
                 "patchingOwner": obj.get("patchingOwner", ""),
@@ -1143,6 +1161,34 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
             pillar["iconSrc"] = resolution["src"]
             pillar["iconKind"] = resolution["kind"]
     warnings.extend(icon_warnings)
+
+    for tile in (catalog_indexes.get("domainCapability") or {}).get("domains") or []:
+        icon_value = tile.get("icon") or ""
+        hints = icon_name_hints(tile.get("name"))
+        resolution, warning = resolve_tile_icon(
+            icon_value,
+            owner_key=str(tile.get("id") or tile.get("name") or "tile"),
+            hints=hints,
+            search_roots=[workspace_root, FRAMEWORK_ROOT.parent, *[
+                directory
+                for obj in objects
+                if obj.get("type") in {"domain", "capability"}
+                for directory in object_source_dirs(obj, workspace_root)
+            ]],
+            pictograms=pictograms,
+        )
+        if warning:
+            warnings.append(warning)
+        if resolution:
+            icon_files[resolution["src"].rsplit("/", 1)[-1]] = resolution["file"]
+            tile["iconSrc"] = resolution["src"]
+            tile["iconKind"] = resolution["kind"]
+        if tile.get("id") == "domain.unassigned" and not tile.get("iconSrc"):
+            generic = TILE_PICTOGRAM_ROOT / "generic.svg"
+            if generic.is_file():
+                icon_files["generic.svg"] = generic
+                tile["iconSrc"] = f"assets/{TILE_ICON_OUTPUT_DIR}/generic.svg"
+                tile["iconKind"] = "pictogram"
 
     return {
         "objects": browser_objects,

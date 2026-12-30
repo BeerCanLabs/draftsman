@@ -512,23 +512,12 @@ class Model:
             return [node for node in self._nodes if node.uid not in hidden]
         raise ValueError(f"unknown view: {view!r}")
 
-    def _read_layout(self) -> None:
-        """D38: the diagram_layout for this pattern (lowest uid wins), read as view -> ref -> position (D39)."""
-        sdp_uid = str(self.sdp.get("uid", ""))
-        found = sorted(
-            str(uid) for uid, obj in self.catalog.items() if obj.get("type") == "diagram_layout" and obj.get("pattern") == sdp_uid
-        )
-        if not found:
-            return
-        self.layout_uid = found[0]
-        if len(found) > 1:
-            self.warnings.append(f"multiple diagram layouts for {sdp_uid}; using {found[0]}")
-        layout = self.catalog[found[0]]
+    def _apply_layout_entries(self, layout: dict[str, Any], views: tuple[str, ...] | None = None) -> None:
         drawn = {
             "logical": {n.uid for n in self.nodes_for_view("logical")},
             "deployment": {n.uid for n in self.nodes_for_view("deployment")} | self.drawn_container_uids | self.store_container_uids,
         }
-        for view in ("logical", "deployment"):
+        for view in views or ("logical", "deployment"):
             entries = layout.get(view)
             for entry in entries if isinstance(entries, list) else []:
                 if not isinstance(entry, dict) or not entry.get("ref"):
@@ -542,6 +531,26 @@ class Model:
                     continue
                 known = self.layout_positions[view].get(ref)
                 self.layout_positions[view][ref] = position if known is None else min(known, position)
+
+    def _read_layout(self) -> None:
+        """Inline diagramOrder wins; otherwise the diagram_layout for this pattern (lowest uid wins)."""
+        sdp_uid = str(self.sdp.get("uid", ""))
+        inline = self.sdp.get("diagramOrder")
+        if isinstance(inline, dict):
+            # An inline diagramOrder replaces the whole legacy layout. A missing
+            # view uses the default computed order rather than the legacy file.
+            present = tuple(view for view in ("logical", "deployment") if view in inline)
+            self._apply_layout_entries(inline, present)
+            return
+        found = sorted(
+            str(uid) for uid, obj in self.catalog.items() if obj.get("type") == "diagram_layout" and obj.get("pattern") == sdp_uid
+        )
+        if not found:
+            return
+        self.layout_uid = found[0]
+        if len(found) > 1:
+            self.warnings.append(f"multiple diagram layouts for {sdp_uid}; using {found[0]}")
+        self._apply_layout_entries(self.catalog[found[0]])
 
     def _read_groups(self) -> None:
         raw_groups = self.sdp.get("serviceGroups")
@@ -1501,9 +1510,8 @@ function draftOrdinals(lists){
 }
 function draftLayoutYaml(meta,logical,deployment){
  function entries(lists){var rows=draftOrdinals(lists);if(!rows.length)return ' []';
-  return '\\n'+rows.map(function(r){return '  - ref: '+JSON.stringify(r.ref)+'\\n    position: '+r.position}).join('\\n')}
- return ['schemaVersion: "1.0"','uid: '+(meta.uid?JSON.stringify(meta.uid):'NEW'),'type: diagram_layout','name: '+JSON.stringify(meta.name),
-  'pattern: '+JSON.stringify(meta.pattern),'catalogStatus: complete','logical:'+entries(logical),'deployment:'+entries(deployment)].join('\\n')+'\\n';
+  return '\\n'+rows.map(function(r){return '    - ref: '+JSON.stringify(r.ref)+'\\n      position: '+r.position}).join('\\n')}
+ return ['diagramOrder:','  logical:'+entries(logical),'  deployment:'+entries(deployment)].join('\\n')+'\\n';
 }
 """
 
@@ -1637,16 +1645,12 @@ def layout_ordinals(containers: list[list[str]]) -> list[dict[str, Any]]:
 
 
 def export_layout_document(uid: str, pattern_uid: str, pattern_name: str, logical: list[list[str]], deployment: list[list[str]]) -> dict[str, Any]:
-    """D48: the complete diagram_layout object the Export layout control serialises. ``uid`` is ``NEW`` when no layout was loaded."""
+    """The diagramOrder block the Export layout control serialises onto a pattern."""
     return {
-        "schemaVersion": "1.0",
-        "uid": uid or "NEW",
-        "type": "diagram_layout",
-        "name": f"{pattern_name} diagram layout",
-        "pattern": pattern_uid,
-        "catalogStatus": "complete",
-        "logical": layout_ordinals(logical),
-        "deployment": layout_ordinals(deployment),
+        "diagramOrder": {
+            "logical": layout_ordinals(logical),
+            "deployment": layout_ordinals(deployment),
+        }
     }
 
 
@@ -1687,7 +1691,7 @@ def edit_panel_html(model: Model) -> str:
         f'<section class="sec edit" id="edit-panel" data-uid="{E(model.layout_uid)}" data-pattern="{E(sdp_uid)}" data-name="{E(name)} diagram layout">'
         "<h2>Edit box order</h2>"
         "<p>Drag a box, or focus it and press Alt with an arrow key, to move it within its own band, zone lane or data store container. "
-        "Connections are not redrawn while you edit. Export layout writes the order shown as a diagram_layout document; "
+        "Connections are not redrawn while you edit. Export layout writes the order shown as diagramOrder on the pattern; "
         "nothing is stored, and reloading returns to the catalog order. Save the text to a file and run "
         "<code>generate_diagram.py --sdp NAME --write-layout --layout-from FILE</code>.</p>"
         '<button type="button" id="export-layout">Export layout</button> <span class="cap">Keyboard: focus a box and press Alt with an arrow key to move it one place.</span> <span id="edit-note" role="status"></span>'
@@ -4046,26 +4050,32 @@ def _yaml_docs(path: Path) -> list[Any]:
 
 
 def read_layout_source(path: Path, model: Model) -> dict[str, list[dict[str, Any]]]:
-    """D48: the logical and deployment entries of an exported diagram_layout document, checked against what the pattern draws.
+    """The logical and deployment entries of an exported diagramOrder document, checked against what the pattern draws.
 
-    Raises ValueError, naming the ref, for an entry the pattern does not draw in that view."""
+    A legacy diagram_layout document is still accepted. Raises ValueError, naming the ref, for an entry the pattern does not draw in that view."""
     try:
         docs = _yaml_docs(path)
     except (OSError, yaml.YAMLError) as exc:
         raise ValueError(f"cannot read {path}: {exc}")
     if len(docs) != 1 or not isinstance(docs[0], dict):
-        raise ValueError(f"{path} must hold one diagram_layout document")
+        raise ValueError(f"{path} must hold one diagramOrder or diagram_layout document")
     doc = docs[0]
     sdp_uid = str(model.sdp.get("uid", ""))
-    if doc.get("type") != "diagram_layout":
-        raise ValueError(f"{path} is not a diagram_layout document")
-    if doc.get("pattern") != sdp_uid:
-        raise ValueError(f"{path} orders pattern {doc.get('pattern')}, not {sdp_uid}")
+    if isinstance(doc.get("diagramOrder"), dict):
+        source = doc["diagramOrder"]
+    elif doc.get("type") == "diagram_layout":
+        if doc.get("pattern") not in (None, sdp_uid):
+            raise ValueError(f"{path} orders pattern {doc.get('pattern')}, not {sdp_uid}")
+        source = doc
+    elif "logical" in doc or "deployment" in doc:
+        source = doc
+    else:
+        raise ValueError(f"{path} is not a diagramOrder document")
     order = drawn_order(model)
     result: dict[str, list[dict[str, Any]]] = {}
     for view in ("logical", "deployment"):
         drawn = {uid for uids in order[view] for uid in uids}
-        entries = doc.get(view) or []
+        entries = source.get(view) or []
         if not isinstance(entries, list):
             raise ValueError(f"{view} must be a list of ref and position entries")
         checked = []
@@ -4083,16 +4093,14 @@ def read_layout_source(path: Path, model: Model) -> dict[str, list[dict[str, Any
 
 
 def write_layout(workspace: Path, model: Model, source: dict[str, list[dict[str, Any]]] | None = None) -> Path:
-    """D40: write or update the pattern's diagram_layout file; no other file is touched. Returns its path.
+    """Write diagramOrder onto the selected software_deployment_pattern. A separate diagram_layout file is left unchanged.
 
-    With ``source`` (D48, entries from ``read_layout_source``) the entries come from an exported document instead of the
-    computed order; an existing layout keeps its uid and a new one gets a fresh uid, never the literal ``NEW``."""
+    With ``source`` (entries from ``read_layout_source``) the entries come from an exported document instead of the
+    computed order."""
     from generate_c4 import discover_yaml_files, workspace_yaml_roots
-    from uid_utils import generate_uid
 
     sdp_uid = str(model.sdp.get("uid", ""))
     sdp_file: Path | None = None
-    files: dict[str, Path] = {}  # uid -> file, first seen
     for root in workspace_yaml_roots(workspace):
         for path in discover_yaml_files(root):
             try:
@@ -4100,43 +4108,31 @@ def write_layout(workspace: Path, model: Model, source: dict[str, list[dict[str,
             except Exception:
                 continue
             for doc in docs:
-                if isinstance(doc, dict) and doc.get("uid"):
-                    files.setdefault(str(doc["uid"]), path)
-                    if str(doc["uid"]) == sdp_uid and sdp_file is None:
-                        sdp_file = path
+                if isinstance(doc, dict) and str(doc.get("uid") or "") == sdp_uid and sdp_file is None:
+                    sdp_file = path
     if sdp_file is None:
         raise ValueError(f"cannot find the file that defines {sdp_uid}")
-    existing_uid = model.layout_uid
-    if existing_uid:
-        target = files[existing_uid]
-        docs = _yaml_docs(target)
-        if len(docs) != 1 or not isinstance(docs[0], dict):
-            raise ValueError(f"{target} holds more than one document; move the layout to its own file")
-        doc = dict(docs[0])
-    else:
-        target = sdp_file.parent / f"diagram-layout-{slug(str(model.sdp.get('name', 'diagram')))}.yaml"
-        if target.exists():
-            raise ValueError(f"{target} already exists and is not the layout of {sdp_uid}")
-        pattern_name = clean(model.sdp.get("name")) or sdp_uid
-        doc = {
-            "schemaVersion": "1.0",
-            "uid": generate_uid(list(model.catalog)),
-            "type": "diagram_layout",
-            "name": f"{pattern_name} diagram layout",
-            "pattern": sdp_uid,
-            "catalogStatus": "complete",
-        }
+    docs = _yaml_docs(sdp_file)
+    if not docs or not any(isinstance(doc, dict) and str(doc.get("uid") or "") == sdp_uid for doc in docs):
+        raise ValueError(f"{sdp_file} does not define {sdp_uid}")
     if source is not None:
-        doc["logical"] = source["logical"]
-        doc["deployment"] = source["deployment"]
+        order = {"logical": source["logical"], "deployment": source["deployment"]}
     else:
-        order = drawn_order(model)
-        doc["logical"] = _layout_entries(order["logical"], dict(model.layout_positions["logical"]))
-        doc["deployment"] = _layout_entries(order["deployment"], dict(model.layout_positions["deployment"]))
-    text = yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, default_flow_style=False)
-    if not target.exists() or target.read_text(encoding="utf-8") != text:
-        target.write_text(text, encoding="utf-8")
-    return target
+        drawn = drawn_order(model)
+        order = {
+            "logical": _layout_entries(drawn["logical"], dict(model.layout_positions["logical"])),
+            "deployment": _layout_entries(drawn["deployment"], dict(model.layout_positions["deployment"])),
+        }
+    updated = []
+    for doc in docs:
+        if isinstance(doc, dict) and str(doc.get("uid") or "") == sdp_uid:
+            doc = dict(doc)
+            doc["diagramOrder"] = order
+        updated.append(doc)
+    text = yaml.safe_dump_all(updated, sort_keys=False, allow_unicode=True, default_flow_style=False)
+    if not sdp_file.exists() or sdp_file.read_text(encoding="utf-8") != text:
+        sdp_file.write_text(text, encoding="utf-8")
+    return sdp_file
 
 
 def _print_warnings(model: Model) -> None:
@@ -4274,9 +4270,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--svg-dir", type=Path, help="Also write <slug>-logical.svg and <slug>-deployment.svg into this directory.")
     parser.add_argument("--all", action="store_true", help="Render every deployment pattern; requires --output-dir.")
     parser.add_argument("--output-dir", type=Path, help="With --all: directory that receives one <slug>.html per pattern.")
-    parser.add_argument("--write-layout", action="store_true", help="With --sdp: write or update the pattern's diagram_layout file beside the pattern file from the drawn order. An update rewrites the file and drops hand-written comments.")
+    parser.add_argument("--write-layout", action="store_true", help="With --sdp: write diagramOrder onto the selected software_deployment_pattern from the drawn order. A separate diagram_layout file is left unchanged.")
     parser.add_argument("--editable", action="store_true", help="With --sdp: add an edit mode to the page (drag or Alt+arrow boxes within their band or lane, then Export layout). Nothing is stored.")
-    parser.add_argument("--layout-from", type=Path, help="With --write-layout: write the layout from an exported diagram_layout document instead of the drawn order.")
+    parser.add_argument("--layout-from", type=Path, help="With --write-layout: write diagramOrder from an exported diagramOrder document instead of the drawn order.")
     args = parser.parse_args(argv)
     _check_arguments(parser, args)
     if not (args.workspace / "catalog").is_dir():

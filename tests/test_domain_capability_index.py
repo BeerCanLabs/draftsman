@@ -49,10 +49,10 @@ class DomainCapabilityIndexTests(unittest.TestCase):
 
         payload = generate_browser.build_browser_payload(registry, REPO_ROOT / "examples")
 
-        self.assertEqual(payload["indexes"]["domainCapabilities"][domain_uid], [capability_uid])
+        self.assertEqual(payload["indexes"]["domainCapabilities"]["label:Derived Domain"], [capability_uid])
         domain_object = payload["lookup"][domain_uid]
         self.assertEqual(domain_object["capabilities"], [capability_uid])
-        self.assertEqual(payload["indexes"]["capabilityDomain"][capability_uid], domain_uid)
+        self.assertEqual(payload["indexes"]["capabilityDomain"][capability_uid], "label:Derived Domain")
 
     def test_domain_without_authored_capabilities_validates(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -11,6 +11,25 @@ Help the user move relationships off the deprecated fields (`flow: inbound`,
 direct action: the migration helper only proposes, and nothing in `catalog/`
 changes until the user approves a patch.
 
+To retire deprecated `domain` and `diagram_layout` objects, run
+`python3 .draft/framework/tools/draft.py migrate --retire-domain-layout --dry-run`
+(or `--write`). That optional migration copies names and icons onto
+`capability.domainLabel`, copies box order onto `diagramOrder`, and keeps
+capability and pattern uids.
+
+When `$ARGUMENTS` contains `--ai-gateway`, run the optional AI gateway
+consolidation instead:
+
+```bash
+python3 .draft/framework/tools/draft.py migrate --ai-gateway --dry-run
+python3 .draft/framework/tools/draft.py migrate --ai-gateway --write
+```
+
+`--dry-run` lists each `ai_gateway` that would become a `network_service`.
+`--write` rewrites each file in place, keeping uid, path, and file name, and
+adds the AI Gateway capability (`01KTWS3D6T-5TAZ`) when it is absent. Migration
+never generates `modelRouting`.
+
 ## Step 1: Scope
 
 Read `$ARGUMENTS`:

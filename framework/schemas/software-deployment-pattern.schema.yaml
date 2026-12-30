@@ -23,6 +23,7 @@ optionalFields:
 - decisionRecords
 - requirementImplementations
 - tierVariants
+- diagramOrder
 enumFields:
   catalogStatus:
   - stub
@@ -41,6 +42,7 @@ fieldTypes:
   businessContext: dict
   followsReferenceArchitecture: str
   notes: dict
+  diagramOrder: dict
 notes:
   optionalFields:
   - availabilityTarget
@@ -92,6 +94,27 @@ collectionSchemas:
   tierVariants: tierVariant
 dictSubSchemas:
   businessContext: businessContext
+  diagramOrder: diagramOrder
+diagramOrder:
+  optionalFields:
+  - logical
+  - deployment
+  fieldTypes:
+    logical: list
+    deployment: list
+  collectionSchemas:
+    logical: layoutEntry
+    deployment: layoutEntry
+  fieldDescriptions:
+    logical: 'Optional list of {ref, position} entries for the logical view. Same entries a diagram_layout used. When diagramOrder is present it replaces any legacy diagram_layout entirely: a missing view uses the default computed order.'
+    deployment: 'Optional list of {ref, position} entries for the deployment view.'
+layoutEntry:
+  requiredFields:
+  - ref
+  - position
+  optionalFields: []
+  fieldTypes:
+    position: int
 businessContext:
   optionalFields:
   - pillar
@@ -194,8 +217,8 @@ serviceGroup:
     placed entry. Edge services (load balancer, firewall, ingress) come from the
     ReferenceArchitecture the pattern follows. External services (identity
     providers, secrets managers, SaaS) are relationship targets drawn as External
-    interactions, not placed entries. A service definition (an object under the
-    shared-services catalog folder, or serviceRole: definition) is consumed
+    interactions, not placed entries. A service definition (formerly shared service; an object under the
+    shared-services catalog folder alias, or serviceRole: definition) is consumed
     through substrate and runsOn and is never placed (the definitions folder is paths.serviceDefinitionsFolder in
     workspace.yaml when set, else the shared-services catalog folder). The ratcheted
     rule sdp-placement-types is enforced and reports any other placement.
@@ -339,6 +362,7 @@ fieldDescriptions:
   businessContext: Use workspace-defined business taxonomy values, especially businessContext.pillar, to identify which company portfolio or pillar owns this deployment pattern.
   uid: Use the generated opaque UID for object identity. Do not edit it for display-name, product-name, or taxonomy changes.
   aliases: List prior or alternate human-readable names that should resolve to this object.
+  diagramOrder: Optional box order for the generated diagrams. logical and deployment list {ref, position} entries. When present, diagramOrder wins over a legacy diagram_layout for this pattern.
   tierVariants: >
     Per-environment-tier architectural declarations for this SDP. Each entry references
     an environment_tier UID and captures where this SDP deploys (provider + region) and

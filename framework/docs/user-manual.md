@@ -36,7 +36,7 @@ DRAFT is a framework for describing architecture as structured objects that can 
 
 Framework files are not normal authoring targets inside a company workspace. Update them only through an explicit framework refresh or framework change. Architecture content belongs in the company workspace.
 
-DRAFT object model — engineering objects, shared services objects, governance objects, and their core relationships:
+DRAFT object model — engineering objects, service definitions, technology components, governance objects, and their core relationships:
 
 ![DRAFT object model UML class diagram](assets/draft-object-model.svg)
 
@@ -126,7 +126,7 @@ Use the object model diagram as the quickest reference for how the major object 
 #### 3a.2 Engineering objects {#engineering-objects}
 
 Engineering objects represent first-party software components authored by the
-engineering team. They are deployed inside or on top of Shared Services Objects.
+engineering team. They are deployed on service definitions.
 
 | Object Type | Use It For |
 |---|---|
@@ -134,21 +134,21 @@ engineering team. They are deployed inside or on top of Shared Services Objects.
 | DataComponent | A first-party data schema, dataset, or storage unit that uses `runsOn` to reference the DataStoreService it is deployed on. |
 | SoftwareDeploymentPattern | The intended assembly of deployable objects for a product or product capability. |
 
-#### 3a.3 Shared services objects {#shared-services-objects}
+#### 3a.3 Service definitions {#shared-services-objects}
 
-Shared Services Objects are reusable infrastructure-level services that Engineering
-Objects run on or connect to.
+A service definition (formerly shared service) describes a reusable service that
+products instantiate, such as a runtime, data store, network service or host.
+The default catalog folder remains `catalog/shared-services/`, and the owner
+role remains `shared-services`.
 
 | Object Type | Use It For |
 |---|---|
-| TechnologyComponent | A governed vendor product, operating system, compute platform, agent, appliance product, software package, or product/version building block. |
-| Host | An operational platform that combines compute, operating system, and required host capabilities. |
-| RuntimeService | Reusable runtime behavior such as web, app, cache, worker, messaging, or serverless runtime. |
-| DataStoreService | Durable data behavior such as database, file, object, search, analytics, or storage. |
-| NetworkService | Network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, or traffic inspection. |
-| ReferenceArchitecture | A reusable deployment approach that SoftwareDeploymentPatterns may follow. |
+| Host | A service definition for an operational platform that combines compute, operating system, and required host capabilities. |
+| RuntimeService | A service definition for reusable runtime behavior such as web, app, cache, worker, messaging, or serverless runtime. |
+| DataStoreService | A service definition for durable data behavior such as database, file, object, search, analytics, or storage. |
+| NetworkService | A service definition for network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, or traffic inspection. |
 
-TechnologyComponents are governed building blocks. They are deployed as ingredients inside hosts and services, but they are not usually the service boundary you review on their own.
+TechnologyComponents are technology components, not service definitions. They stay in `catalog/shared-services/technology-components/` and are deployed as ingredients inside hosts and services. ReferenceArchitectures stay in `catalog/governance/reference-architectures/` and are not service definitions.
 
 #### 3a.4 Governance objects {#governance-objects}
 
@@ -157,6 +157,7 @@ TechnologyComponents are governed building blocks. They are deployed as ingredie
 | Capability | A reusable architecture need such as authentication, backup strategy, log management, operating system, or patch management. |
 | RequirementGroup | A requirement set that asks questions, defines acceptable evidence, and validates object completeness. |
 | Domain | A strategy grouping for related capabilities. |
+| ReferenceArchitecture | A reusable deployment approach that SoftwareDeploymentPatterns may follow. It is not a service definition. |
 | DecisionRecord | A record of a known risk, accepted decision, mitigation, or follow-up. |
 | DraftingSession | A machine-readable work-in-progress record for partial authoring sessions. |
 | ObjectPatch | A workspace overlay that deep-merges selected company fields into a framework-owned object. |
@@ -462,7 +463,7 @@ GitHub Actions workflows typically regenerate derived docs on pushes that change
 The left nav has three entries, the same on every page:
 
 - **Home**: one tile per Business Pillar (with its pattern count) and the Critical, Warning and Info banners. Each banner opens the list of objects behind its count (`#view=alerts&type=critical`, `warning` or `info`).
-- **Technology Standards**: one tile per Domain object. A domain opens its capabilities and mapped Technology Components grouped by lifecycle, with the capability owner for change requests.
+- **Technology Standards**: one tile per distinct capability domain label. A tile opens its capabilities and mapped Technology Components grouped by lifecycle, with the capability owner for change requests.
 - **User Manual**: this page, inside the same shell.
 
 Everything else (the full object list, Topology, Diagrams, Object Types, Onboarding, Requirement Groups, Vocabulary Lists, Business Taxonomy, Deployment Targets, Teams and the Vocabulary guide) is one ⌘K (Ctrl+K) search away and keeps its `index.html#view=…` link. Older links such as `#view=executive`, `#view=acceptable-use` and `#view=technologies` open the matching new page. An existing site picks up this layout with one `--refresh-shell` run.

@@ -29,7 +29,9 @@ optionalFields:
 - networkFunction
 - networkTopology
 - protocols
+- modelRouting
 - authenticationModel
+- complianceCerts
 - patchingOwner
 - vendorGovernance
 - provisioningModel
@@ -99,8 +101,10 @@ fieldTypes:
   requirementImplementations: list
   vendorGovernance: dict
   protocols: list
+  modelRouting: str
   notes: dict
   configurations: list
+  complianceCerts: list
 collectionSchemas:
   listeners: listener
   internalComponents: internalComponent
@@ -230,19 +234,22 @@ fieldDescriptions:
   networkFunction: Describe what this service intrinsically does — routing, switching, segmentation, WAN optimization, DNS, load balancing, WAF, firewalling, ingress, proxying, traffic inspection, etc.
   networkTopology: Describe what network segments, zones, routing domains, boundaries, or traffic paths this service defines or manages.
   protocols: List the network protocols or traffic families this service participates in — BGP, OSPF, VLAN, MPLS, HTTPS, TCP, etc.
+  modelRouting: Optional. Describe which model providers, endpoints, or backend model runtimes this network service routes AI traffic to. Used when the service carries the AI Gateway capability.
   host: For self-managed services, reference the Host this service runs on.
   primaryTechnologyComponent: Reference the main TechnologyComponent that provides the network service function.
   catalogStatus: Use stub, incomplete, or complete to describe catalog maturity, not company adoption disposition.
   lifecycleStatus: Use candidate, preferred, existing-only, deprecated, or retired for this network service.
   aliases: List prior or alternate human-readable names that should resolve to this object.
+  complianceCerts: Optional list of compliance certifications the vendor or appliance carries, such as SOC2 Type II or ISO27001. An empty list is valid and satisfies the SaaS and appliance compliance requirements.
 aiHint: >
-  A NetworkService represents intrinsic network or traffic-control behavior: routing, switching,
-  segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, and traffic
-  inspection. Do not choose this type merely because something is in a perimeter or edge zone; choose
-  it because the artifact's intrinsic behavior is network or traffic control. Perimeter, external
-  exposure, tenant boundary, and other placement obligations are contextual RequirementGroup and
-  ReferenceArchitecture concerns expressed through SDP network zones, service groups, relationships,
-  capabilities, and DecisionRecords.
+  A NetworkService is a service definition (formerly shared service) for intrinsic network or traffic-control behavior: routing, switching,
+  segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, traffic
+  inspection, and AI/LLM gateway routing. An AI gateway is a network_service whose capabilities list
+  contains the AI Gateway capability (uid 01KTWS3D6T-5TAZ). Do not choose this type merely because
+  something is in a perimeter or edge zone; choose it because the artifact's intrinsic behavior is
+  network or traffic control. Perimeter, external exposure, tenant boundary, and other placement
+  obligations are contextual RequirementGroup and ReferenceArchitecture concerns expressed through
+  SDP network zones, service groups, relationships, capabilities, and DecisionRecords.
 listener:
   requiredFields:
   - name

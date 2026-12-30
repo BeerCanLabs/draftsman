@@ -29,6 +29,7 @@ optionalFields:
 - networkPlacement
 - patchingOwner
 - authenticationModel
+- complianceCerts
 - vendorGovernance
 - provisioningModel
 - deployablePackage
@@ -97,6 +98,7 @@ fieldTypes:
   deploymentConfigurations: list
   capabilities: list
   configurations: list
+  complianceCerts: list
   notes: dict
   vendorGovernance: dict
   requirementGroups: list
@@ -221,7 +223,7 @@ vendorGovernance:
     dpaNotes: Record DPA (Data Processing Agreement) notes, reference, or status for this vendor service.
     vendorSLA: Document the vendor-committed SLA for this service (e.g., 99.9% uptime, 4-hour response).
     incidentNotificationProcess: Describe how the vendor notifies the organization of incidents or outages.
-aiHint: A RuntimeService defines deployable runtime behavior such as web, application, cache, worker, messaging, or serverless execution capability. Use vendorGovernance for data-residency and SLA fields when deliveryModel is saas, paas, or appliance.
+aiHint: A RuntimeService is a service definition (formerly shared service) for deployable runtime behavior such as web, application, cache, worker, messaging, or serverless execution capability. Use vendorGovernance for data-residency and SLA fields when deliveryModel is saas, paas, or appliance.
 fieldDescriptions:
   schemaVersion: Use the schema version string supported by this framework release, normally "1.0".
   uid: Use the generated opaque UID for object identity. Do not edit it for display-name, product-name, or taxonomy changes.
@@ -235,6 +237,7 @@ fieldDescriptions:
   catalogStatus: Use stub, incomplete, or complete to describe catalog maturity, not company adoption disposition.
   lifecycleStatus: Use candidate, preferred, existing-only, deprecated, or retired for this deployable service pattern.
   aliases: List prior or alternate human-readable names that should resolve to this object.
+  complianceCerts: Optional list of compliance certifications the vendor or appliance carries, such as SOC2 Type II or ISO27001. An empty list is valid and satisfies the SaaS and appliance compliance requirements.
 listener:
   requiredFields:
   - name

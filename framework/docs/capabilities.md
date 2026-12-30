@@ -19,9 +19,11 @@ that implement it.
 
 Capabilities use generated `uid` values like other first-class objects. Humans
 should resolve them by name, alias, domain, or file path. A capability declares
-its strategy domain with the required `domain` field; Domain objects do not
-author a duplicate `capabilities` list. Browser, AI, and search read models
-derive domain→capability indexes from `capability.domain` during generation.
+its strategy domain with `domainLabel` (`name` required, `icon` optional). The
+legacy `domain` field, a UID of a deprecated Domain object, still loads with a
+warning. Domain objects do not author a duplicate `capabilities` list. Browser,
+AI, and search read models derive domain→capability indexes from
+`capability.domainLabel`, falling back to the legacy domain name.
 
 ## Where Capabilities Live
 
@@ -85,7 +87,7 @@ which makes the workspace look more custom than it is.
 
 ### Native Service Capabilities Are Self-Declared
 
-A shared service declares the native capabilities it provides in its
+A service definition declares the native capabilities it provides in its
 `capabilities` list, and the **Service Capability RequirementGroup**
 (`requirement-group-service-capability.yaml`) conditionally demands that the
 service document how each declared capability is delivered:
@@ -168,24 +170,19 @@ a deployable object.
 ## Technology Standards View
 
 The generated browser's **Technology Standards** page (left nav, or
-`index.html#view=technology-standards`) shows one tile per Domain object in the
-catalog, including domains that have no capabilities or no mapped
-TechnologyComponents yet, so the page matches the content model. Capabilities
-with no domain collect on one Unassigned tile. Opening a domain shows its
-description, a lifecycle summary, and the TechnologyComponents grouped by
-capability; opening a capability shows the capability owner, contact, lifecycle
-status, TechnologyComponent, vendor/product/version, configuration, and notes.
-This is the human-readable technology lifecycle table for a company workspace.
-It replaces the earlier Acceptable Use and Technology Lifecycle views; their old
-links (`#view=acceptable-use`, `#view=technologies`) still open the matching
-Technology Standards page.
-
-Adding a Domain YAML (or an `object_patch` that targets one) and regenerating is
-enough for a new tile to appear; the browser has no list of domain names.
+`index.html#view=technology-standards`) shows one tile per distinct
+`domainLabel.name`. Names group by exact text after trimming, so `Data` and
+`data` are separate tiles. Tiles sort alphabetically by name ignoring case,
+with Unassigned last. A legacy capability with only `domain` appears in the
+tile named by that domain. A capability with neither field appears in
+Unassigned, which is omitted when empty. Opening a tile shows the
+TechnologyComponents grouped by capability; opening a capability shows the
+capability owner, contact, lifecycle status, TechnologyComponent,
+vendor/product/version, configuration, and notes.
 
 ### Domain Tile Icons
 
-A Domain may set an optional `icon`:
+A capability may set `domainLabel.icon`. A legacy Domain may still set `icon`:
 
 ```yaml
 icon: compute                          # a framework pictogram key

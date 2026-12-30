@@ -2226,7 +2226,7 @@
       "name": "Service Capability RequirementGroup",
       "type": "requirement_group",
       "catalogStatus": "complete",
-      "description": "Self-declared capability requirements for shared service objects. When a RuntimeService, DataStoreService, or NetworkService declares a native DRAFT capability in its capabilities list, the matching requirement here demands that the service document how that capability is delivered and ties it to an approved TechnologyComponent or a committed DecisionRecord. Every requirement is conditional on the service self-declaring the capability, so services that do not provide a capability are never asked about it. This group applies across all delivery models.\n"
+      "description": "Self-declared capability requirements for service definitions. When a RuntimeService, DataStoreService, or NetworkService declares a native DRAFT capability in its capabilities list, the matching requirement here demands that the service document how that capability is delivered and ties it to an approved TechnologyComponent or a committed DecisionRecord. Every requirement is conditional on the service self-declaring the capability, so services that do not provide a capability are never asked about it. This group applies across all delivery models.\n"
     },
     {
       "uid": "01KSF29JTP-SRVE",
@@ -2523,13 +2523,14 @@
   ],
   "domainCapability": {
     "version": 1,
-    "source": "capability.domain",
+    "source": "capability.domainLabel",
     "domains": [
       {
-        "id": "01KTWS3D6T-ABD1",
-        "uid": "01KTWS3D6T-ABD1",
+        "id": "label:AI & Machine Learning",
+        "uid": "label:AI & Machine Learning",
         "name": "AI & Machine Learning",
-        "description": "Strategic domain covering model training, inference serving, vector storage, and AI gateway routing. Capabilities in this domain are governed by the AI Platform / MLOps team, who owns the HOW decisions for model endpoints,  prompt safety firewalls, and vector query tools.\n",
+        "description": "",
+        "icon": "",
         "capabilities": [
           {
             "id": "01KTWS3D6T-5TAZ",
@@ -2552,10 +2553,11 @@
         ]
       },
       {
-        "id": "01KT0XNZEY-HGZZ",
-        "uid": "01KT0XNZEY-HGZZ",
+        "id": "label:Analytics",
+        "uid": "label:Analytics",
         "name": "Analytics",
-        "description": "Strategic domain covering analytical processing and reporting over operational and business data. Capabilities in this domain are governed by the data team, who owns the HOW decisions for analytics and reporting technology.\n",
+        "description": "",
+        "icon": "",
         "capabilities": [
           {
             "id": "01KT0XNZEY-A7GK",
@@ -2578,10 +2580,11 @@
         ]
       },
       {
-        "id": "01KQQ4Q027-ZTHF",
-        "uid": "01KQQ4Q027-ZTHF",
+        "id": "label:Compute & Runtime",
+        "uid": "label:Compute & Runtime",
         "name": "Compute & Runtime",
-        "description": "Strategic domain covering application runtimes, serverless functions, and physical or virtual compute resources.\n",
+        "description": "",
+        "icon": "",
         "capabilities": [
           {
             "id": "01KT0V5MCV-RZV0",
@@ -2687,10 +2690,11 @@
         ]
       },
       {
-        "id": "01KSWVZSZ5-QHKZ",
-        "uid": "01KSWVZSZ5-QHKZ",
+        "id": "label:Data",
+        "uid": "label:Data",
         "name": "Data",
-        "description": "Strategic domain covering data protection and resilience. Capabilities in this domain are governed by the data and storage team, who owns the HOW decisions for encryption implementation and backup and recovery platforms.\n",
+        "description": "",
+        "icon": "",
         "capabilities": [
           {
             "id": "01KT0V5MCV-VD0Y",
@@ -2740,10 +2744,11 @@
         ]
       },
       {
-        "id": "01KSWVZSZ5-71PY",
-        "uid": "01KSWVZSZ5-71PY",
+        "id": "label:Identity & Access Management",
+        "uid": "label:Identity & Access Management",
         "name": "Identity & Access Management",
-        "description": "Strategic domain covering authentication and authorization. Capabilities in this domain are governed by the IAM team, who owns the HOW decisions for identity provider selection and access control model.\n",
+        "description": "",
+        "icon": "",
         "capabilities": [
           {
             "id": "01KQQ4Q026-4JR6",
@@ -2766,10 +2771,11 @@
         ]
       },
       {
-        "id": "01KT0XNZEY-QY0Y",
-        "uid": "01KT0XNZEY-QY0Y",
+        "id": "label:Integration",
+        "uid": "label:Integration",
         "name": "Integration",
-        "description": "Strategic domain covering the movement of messages, files, and data between systems. Capabilities in this domain are governed by the platform engineering team, who owns the HOW decisions for email delivery, managed file transfer, and data integration technology.\n",
+        "description": "",
+        "icon": "",
         "capabilities": [
           {
             "id": "01KT0XNZEY-DENJ",
@@ -2801,10 +2807,11 @@
         ]
       },
       {
-        "id": "01KSWVZSZ5-4WKE",
-        "uid": "01KSWVZSZ5-4WKE",
+        "id": "label:Network",
+        "uid": "label:Network",
         "name": "Network",
-        "description": "Strategic domain covering network fabric infrastructure, connectivity, and segmentation. Capabilities in this domain are governed by the network team, who owns the HOW decisions for switching, routing, WAN, and traffic management technology.\n",
+        "description": "",
+        "icon": "",
         "capabilities": [
           {
             "id": "01KT0V5MCV-3A6F",
@@ -2881,10 +2888,11 @@
         ]
       },
       {
-        "id": "01KQQ4Q027-C213",
-        "uid": "01KQQ4Q027-C213",
+        "id": "label:Observability & Monitoring",
+        "uid": "label:Observability & Monitoring",
         "name": "Observability & Monitoring",
-        "description": "Strategic domain covering logging, metrics, tracing, and health monitoring across infrastructure and application stacks.\n",
+        "description": "",
+        "icon": "",
         "capabilities": [
           {
             "id": "01KQQ4Q026-NB1W",
@@ -2926,10 +2934,11 @@
         ]
       },
       {
-        "id": "01KSWVZSZ5-GY67",
-        "uid": "01KSWVZSZ5-GY67",
+        "id": "label:Security",
+        "uid": "label:Security",
         "name": "Security",
-        "description": "Strategic domain covering threat detection, security event monitoring, and secure credential management. Capabilities in this domain are governed by the security team, who owns the HOW decisions for threat response and secrets governance.\n",
+        "description": "",
+        "icon": "",
         "capabilities": [
           {
             "id": "01KT0XNZEY-RVTG",
@@ -2971,10 +2980,11 @@
         ]
       },
       {
-        "id": "01KT0XNZEY-GXYR",
-        "uid": "01KT0XNZEY-GXYR",
+        "id": "label:Software Delivery",
+        "uid": "label:Software Delivery",
         "name": "Software Delivery",
-        "description": "Strategic domain covering the build, integration, packaging, and configuration pipeline that delivers software into running environments. Capabilities in this domain are governed by the platform engineering team, who owns the HOW decisions for continuous integration and delivery, artifact custody, and configuration management technology.\n",
+        "description": "",
+        "icon": "",
         "capabilities": [
           {
             "id": "01KT0XNZEY-7HWQ",
@@ -3006,10 +3016,11 @@
         ]
       },
       {
-        "id": "01KQQ4Q027-SGHR",
-        "uid": "01KQQ4Q027-SGHR",
+        "id": "label:Testing & Quality",
+        "uid": "label:Testing & Quality",
         "name": "Testing & Quality",
-        "description": "Strategic domain covering all aspects of software testing, quality assurance, and release gates.\n",
+        "description": "",
+        "icon": "",
         "capabilities": [
           {
             "id": "01KQQ4Q026-S5J6",
@@ -3057,18 +3068,34 @@
     "rows": []
   },
   "domainCapabilities": {
-    "01KQQ4Q027-C213": [
+    "label:Identity & Access Management": [
+      "01KQQ4Q026-4JR6",
+      "01KQQ4Q026-MHJM"
+    ],
+    "label:AI & Machine Learning": [
+      "01KTWS3D6T-5TAZ",
+      "01KTWS3D6T-T6F6"
+    ],
+    "label:Analytics": [
+      "01KT0XNZEY-A7GK",
+      "01KT0XNZEY-70Y6"
+    ],
+    "label:Network": [
+      "01KT0V5MCV-3A6F",
+      "01KT0V5MCV-HZ37",
+      "01KT0V5MCV-GJBH",
+      "01KSWVZSZ5-Q6HW",
+      "01KSWVZSZ5-1RTH",
+      "01KSWVZSZ5-M0FR",
+      "01KT0V5MCV-Z079",
+      "01KSWVZSZ5-26F1"
+    ],
+    "label:Observability & Monitoring": [
       "01KQQ4Q026-NB1W",
       "01KQQ4Q026-98VD",
       "01KQQ4Q026-D04B"
     ],
-    "01KQQ4Q027-SGHR": [
-      "01KQQ4Q026-S5J6",
-      "01KQQ4Q026-RTWC",
-      "01KQQ4Q026-QC9S",
-      "01KQQ4Q026-58Q3"
-    ],
-    "01KQQ4Q027-ZTHF": [
+    "label:Compute & Runtime": [
       "01KT0V5MCV-RZV0",
       "01KT0V5MCV-ECR4",
       "01KQQ4Q026-1HZP",
@@ -3079,96 +3106,80 @@
       "01KQQ4Q026-3ZWJ",
       "01KT0V5MCV-RM8M"
     ],
-    "01KSWVZSZ5-4WKE": [
-      "01KT0V5MCV-3A6F",
-      "01KT0V5MCV-HZ37",
-      "01KT0V5MCV-GJBH",
-      "01KSWVZSZ5-Q6HW",
-      "01KSWVZSZ5-1RTH",
-      "01KSWVZSZ5-M0FR",
-      "01KT0V5MCV-Z079",
-      "01KSWVZSZ5-26F1"
+    "label:Software Delivery": [
+      "01KT0XNZEY-7HWQ",
+      "01KT0XNZEY-Q2TF",
+      "01KT0XNZEY-35Y2"
     ],
-    "01KSWVZSZ5-71PY": [
-      "01KQQ4Q026-4JR6",
-      "01KQQ4Q026-MHJM"
-    ],
-    "01KSWVZSZ5-GY67": [
+    "label:Security": [
       "01KT0XNZEY-RVTG",
       "01KQQ4Q026-DTJJ",
       "01KQQ4Q026-JW52"
     ],
-    "01KSWVZSZ5-QHKZ": [
+    "label:Integration": [
+      "01KT0XNZEY-DENJ",
+      "01KT0XNZEY-KPTW",
+      "01KT0XNZEY-K1J3"
+    ],
+    "label:Data": [
       "01KT0V5MCV-VD0Y",
       "01KQQ4Q026-7T2H",
       "01KQQ4Q026-H3B5",
       "01KT0V5MCV-924J",
       "01KT0V5MCV-E9TN"
     ],
-    "01KT0XNZEY-GXYR": [
-      "01KT0XNZEY-7HWQ",
-      "01KT0XNZEY-Q2TF",
-      "01KT0XNZEY-35Y2"
-    ],
-    "01KT0XNZEY-HGZZ": [
-      "01KT0XNZEY-A7GK",
-      "01KT0XNZEY-70Y6"
-    ],
-    "01KT0XNZEY-QY0Y": [
-      "01KT0XNZEY-DENJ",
-      "01KT0XNZEY-KPTW",
-      "01KT0XNZEY-K1J3"
-    ],
-    "01KTWS3D6T-ABD1": [
-      "01KTWS3D6T-5TAZ",
-      "01KTWS3D6T-T6F6"
+    "label:Testing & Quality": [
+      "01KQQ4Q026-S5J6",
+      "01KQQ4Q026-RTWC",
+      "01KQQ4Q026-QC9S",
+      "01KQQ4Q026-58Q3"
     ]
   },
   "capabilityDomain": {
-    "01KQQ4Q026-1HZP": "01KQQ4Q027-ZTHF",
-    "01KQQ4Q026-3ZWJ": "01KQQ4Q027-ZTHF",
-    "01KQQ4Q026-4JR6": "01KSWVZSZ5-71PY",
-    "01KQQ4Q026-58Q3": "01KQQ4Q027-SGHR",
-    "01KQQ4Q026-7T2H": "01KSWVZSZ5-QHKZ",
-    "01KQQ4Q026-98VD": "01KQQ4Q027-C213",
-    "01KQQ4Q026-BH6E": "01KQQ4Q027-ZTHF",
-    "01KQQ4Q026-D04B": "01KQQ4Q027-C213",
-    "01KQQ4Q026-DTJJ": "01KSWVZSZ5-GY67",
-    "01KQQ4Q026-GW5D": "01KQQ4Q027-ZTHF",
-    "01KQQ4Q026-H3B5": "01KSWVZSZ5-QHKZ",
-    "01KQQ4Q026-JW52": "01KSWVZSZ5-GY67",
-    "01KQQ4Q026-MHJM": "01KSWVZSZ5-71PY",
-    "01KQQ4Q026-NB1W": "01KQQ4Q027-C213",
-    "01KQQ4Q026-QC9S": "01KQQ4Q027-SGHR",
-    "01KQQ4Q026-QM2X": "01KQQ4Q027-ZTHF",
-    "01KQQ4Q026-RTWC": "01KQQ4Q027-SGHR",
-    "01KQQ4Q026-S5J6": "01KQQ4Q027-SGHR",
-    "01KSWVZSZ5-1RTH": "01KSWVZSZ5-4WKE",
-    "01KSWVZSZ5-26F1": "01KSWVZSZ5-4WKE",
-    "01KSWVZSZ5-M0FR": "01KSWVZSZ5-4WKE",
-    "01KSWVZSZ5-Q6HW": "01KSWVZSZ5-4WKE",
-    "01KT0V5MCV-3A6F": "01KSWVZSZ5-4WKE",
-    "01KT0V5MCV-924J": "01KSWVZSZ5-QHKZ",
-    "01KT0V5MCV-E9TN": "01KSWVZSZ5-QHKZ",
-    "01KT0V5MCV-ECR4": "01KQQ4Q027-ZTHF",
-    "01KT0V5MCV-GJBH": "01KSWVZSZ5-4WKE",
-    "01KT0V5MCV-HZ37": "01KSWVZSZ5-4WKE",
-    "01KT0V5MCV-KT72": "01KQQ4Q027-ZTHF",
-    "01KT0V5MCV-RM8M": "01KQQ4Q027-ZTHF",
-    "01KT0V5MCV-RZV0": "01KQQ4Q027-ZTHF",
-    "01KT0V5MCV-VD0Y": "01KSWVZSZ5-QHKZ",
-    "01KT0V5MCV-Z079": "01KSWVZSZ5-4WKE",
-    "01KT0XNZEY-35Y2": "01KT0XNZEY-GXYR",
-    "01KT0XNZEY-70Y6": "01KT0XNZEY-HGZZ",
-    "01KT0XNZEY-7HWQ": "01KT0XNZEY-GXYR",
-    "01KT0XNZEY-A7GK": "01KT0XNZEY-HGZZ",
-    "01KT0XNZEY-DENJ": "01KT0XNZEY-QY0Y",
-    "01KT0XNZEY-K1J3": "01KT0XNZEY-QY0Y",
-    "01KT0XNZEY-KPTW": "01KT0XNZEY-QY0Y",
-    "01KT0XNZEY-Q2TF": "01KT0XNZEY-GXYR",
-    "01KT0XNZEY-RVTG": "01KSWVZSZ5-GY67",
-    "01KTWS3D6T-5TAZ": "01KTWS3D6T-ABD1",
-    "01KTWS3D6T-T6F6": "01KTWS3D6T-ABD1"
+    "01KQQ4Q026-1HZP": "label:Compute & Runtime",
+    "01KQQ4Q026-3ZWJ": "label:Compute & Runtime",
+    "01KQQ4Q026-4JR6": "label:Identity & Access Management",
+    "01KQQ4Q026-58Q3": "label:Testing & Quality",
+    "01KQQ4Q026-7T2H": "label:Data",
+    "01KQQ4Q026-98VD": "label:Observability & Monitoring",
+    "01KQQ4Q026-BH6E": "label:Compute & Runtime",
+    "01KQQ4Q026-D04B": "label:Observability & Monitoring",
+    "01KQQ4Q026-DTJJ": "label:Security",
+    "01KQQ4Q026-GW5D": "label:Compute & Runtime",
+    "01KQQ4Q026-H3B5": "label:Data",
+    "01KQQ4Q026-JW52": "label:Security",
+    "01KQQ4Q026-MHJM": "label:Identity & Access Management",
+    "01KQQ4Q026-NB1W": "label:Observability & Monitoring",
+    "01KQQ4Q026-QC9S": "label:Testing & Quality",
+    "01KQQ4Q026-QM2X": "label:Compute & Runtime",
+    "01KQQ4Q026-RTWC": "label:Testing & Quality",
+    "01KQQ4Q026-S5J6": "label:Testing & Quality",
+    "01KSWVZSZ5-1RTH": "label:Network",
+    "01KSWVZSZ5-26F1": "label:Network",
+    "01KSWVZSZ5-M0FR": "label:Network",
+    "01KSWVZSZ5-Q6HW": "label:Network",
+    "01KT0V5MCV-3A6F": "label:Network",
+    "01KT0V5MCV-924J": "label:Data",
+    "01KT0V5MCV-E9TN": "label:Data",
+    "01KT0V5MCV-ECR4": "label:Compute & Runtime",
+    "01KT0V5MCV-GJBH": "label:Network",
+    "01KT0V5MCV-HZ37": "label:Network",
+    "01KT0V5MCV-KT72": "label:Compute & Runtime",
+    "01KT0V5MCV-RM8M": "label:Compute & Runtime",
+    "01KT0V5MCV-RZV0": "label:Compute & Runtime",
+    "01KT0V5MCV-VD0Y": "label:Data",
+    "01KT0V5MCV-Z079": "label:Network",
+    "01KT0XNZEY-35Y2": "label:Software Delivery",
+    "01KT0XNZEY-70Y6": "label:Analytics",
+    "01KT0XNZEY-7HWQ": "label:Software Delivery",
+    "01KT0XNZEY-A7GK": "label:Analytics",
+    "01KT0XNZEY-DENJ": "label:Integration",
+    "01KT0XNZEY-K1J3": "label:Integration",
+    "01KT0XNZEY-KPTW": "label:Integration",
+    "01KT0XNZEY-Q2TF": "label:Software Delivery",
+    "01KT0XNZEY-RVTG": "label:Security",
+    "01KTWS3D6T-5TAZ": "label:AI & Machine Learning",
+    "01KTWS3D6T-T6F6": "label:AI & Machine Learning"
   },
   "unassignedCapabilities": []
 }

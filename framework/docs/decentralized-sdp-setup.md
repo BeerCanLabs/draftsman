@@ -18,7 +18,7 @@ timestamp: 2026-11-25T00:00:00-07:00
 DRAFT 1.0 establishes a clean line of demarcation across three content groups:
 
 1. **Product Content (Product Engineering)**: Housed inside individual product repositories (`.draft/sdp.yaml` and `.draft/catalog/`) and registered centrally via `ProductRegistration` objects in `drafting-table`.
-2. **Shared Services & Infrastructure (Internal Providers)**: Housed centrally in `drafting-table` (`catalog/shared-services/`). Internal platform teams document hosts, runtimes, data stores, networks, and technology components here for product teams to consume.
+2. **Service Definitions & Infrastructure (Internal Providers)**: Housed centrally in `drafting-table` (`catalog/shared-services/`). Internal platform teams document service definitions (hosts, runtimes, data stores, networks) and technology components here for product teams to consume. The folder name `shared-services` is an alias for the service definitions category.
 3. **External Provider Hooks (Third-Party SaaS/PaaS)**: Governed under `.draft/providers/` and SaaS/PaaS delivery models.
 
 The product repository is the source of truth for its own content. The central workspace keeps a cached copy, checks it, and publishes it through a pull request. `drafting-table` never holds credentials for product repositories.
@@ -210,7 +210,7 @@ GitHub limits `client_payload` to 10 top-level properties and 64 KB. `pack` refu
 2. **Sender identity:** the OIDC checks above. After the token verifies for the registered repository name, a pinned `repository.id` or `repository.ownerId` must match. A mismatch is reported back to the product run. Omitting `repository.id` keeps the name match and adds a warning.
 3. **Registration:** exactly one `product_registration` under the central `catalog/` names the repository.
 4. **Paths:** only `.draft/sdp.yaml` and YAML under `.draft/catalog/`, stored only inside the product's cache folder.
-5. **Types:** only `software_deployment_pattern`, `product_component`, `data_component`, `listener`, `relationship` and `decision_record`. Systems, shared services, hosts, registrations, requirement groups and other central content are never accepted from a product.
+5. **Types:** only `software_deployment_pattern`, `product_component`, `data_component`, `listener`, `relationship` and `decision_record`. Systems, service definitions, hosts, registrations, requirement groups and other central content are never accepted from a product.
 6. **Ownership:** every object has a UID that is unique in the sync and is not owned by the central catalog or another product. A relationship's `source`, a listener's `owner.ref` and a decision record's `linkedObject` must be objects in the same sync: a product only speaks for its own objects.
 7. **References:** every UID an object mentions must be in the same sync or already resolve in the central workspace (framework and provider configurations, `catalog/`, community content, or another product's cache). The product's own previous snapshot does not count, so a reference to something the product stopped syncing is caught. The error lists each file and its missing UIDs.
 
@@ -341,7 +341,7 @@ Deleting `.draft/sdp.yaml` from the product repository sends a `delete`. The rec
 | `the OIDC token has expired` | The receiver was queued too long; re-run the product's sync workflow. |
 | `could not fetch GitHub's OIDC key set` | The receiver runner cannot reach `token.actions.githubusercontent.com`. |
 | `uid … is already owned by …` | The object belongs to the central catalog or another product; reference it instead of syncing a copy. |
-| `a product repository cannot sync a '…' object` | Move central content (systems, shared services, registrations) to the central workspace. |
+| `a product repository cannot sync a '…' object` | Move central content (systems, service definitions, registrations) to the central workspace. |
 | `unresolved references: …` | Sync the missing object too, ask for it to be registered centrally, or fix the UID. |
 | `the central workspace does not validate with this sync` | Fix the listed failures in the product repository and push again. |
 | `opening its pull request failed` | Enable "Allow GitHub Actions to create and approve pull requests" in the central repository. |

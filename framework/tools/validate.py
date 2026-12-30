@@ -21,6 +21,20 @@ from uid_utils import UID_PATTERN_TEXT, generate_uid
 from protocol_families import family
 from exposure import EDGE_SLOTS as EXPOSURE_EDGE_SLOTS
 import registration_policy
+try:
+    from domain_layout import (
+        DOMAIN_LABEL_KEYS,
+        domain_label_disagrees,
+        domain_label_of,
+        diagram_order_disagrees,
+    )
+except ImportError:  # pragma: no cover - package import path for tests
+    from framework.tools.domain_layout import (
+        DOMAIN_LABEL_KEYS,
+        domain_label_disagrees,
+        domain_label_of,
+        diagram_order_disagrees,
+    )
 
 
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
@@ -288,9 +302,51 @@ register_ratchet_rule("ratchet-test-marker", _check_ratchet_test_marker)
 # ---------------------------------------------------------------------------
 INFRASTRUCTURE_TYPES = ("runtime_service", "data_store_service", "network_service", "host", "ai_gateway")
 SERVICE_DEFINITIONS_FOLDER_NAME = "shared-services"
+SHARED_SERVICES_OWNER_ROLE = "shared-services"
+SHARED_SERVICES_ALIAS_NOTE = "NOTE shared-services is an alias for service definitions"
 # Every check receives a context dict built by collect_ratchet_violations:
 # {"workspace_root": Path | None, "workspace_config": dict, "paths": {uid: Path}}.
 # Rules need the file location of an object (D51).
+
+
+def _source_path(path: Path) -> Path:
+    """Strip a multi-document suffix such as file.yaml:2 from a loaded object path."""
+    text = path.as_posix()
+    if ":" in path.name:
+        text = text.rsplit(":", 1)[0]
+    return Path(text)
+
+
+def object_in_default_shared_services_folder(path: Path, workspace_root: Path | None = None) -> bool:
+    """True when the object file lives under the default catalog/shared-services folder."""
+    source = _source_path(path)
+    parts = source.parts
+    for index in range(len(parts) - 1):
+        if parts[index] == "catalog" and parts[index + 1] == SERVICE_DEFINITIONS_FOLDER_NAME:
+            return True
+    if workspace_root is not None:
+        try:
+            rel = source.resolve().relative_to(workspace_root.resolve()).parts
+        except ValueError:
+            rel = ()
+        if len(rel) >= 2 and rel[0] == "catalog" and rel[1] == SERVICE_DEFINITIONS_FOLDER_NAME:
+            return True
+        if rel[:1] == (SERVICE_DEFINITIONS_FOLDER_NAME,):
+            return True
+    return False
+
+
+def catalog_uses_shared_services_alias(
+    objects: dict[Path, dict[str, Any]],
+    workspace_root: Path | None = None,
+) -> bool:
+    """True when a loaded object uses the shared-services folder or owner-role alias."""
+    for path, obj in objects.items():
+        if isinstance(obj, dict) and obj.get("ownerRole") == SHARED_SERVICES_OWNER_ROLE:
+            return True
+        if object_in_default_shared_services_folder(path, workspace_root):
+            return True
+    return False
 
 
 def service_definition_folders(workspace_config: dict[str, Any] | None) -> list[str]:
@@ -2012,6 +2068,13 @@ def applicability_clause_matches(obj: dict[str, Any], clause: Any) -> bool:
         return value in clause.get("in")
     if "contains" in clause:
         return isinstance(value, list) and clause.get("contains") in value
+    if "notContains" in clause:
+        expected = clause.get("notContains")
+        if value is None:
+            return True
+        if not isinstance(value, list):
+            return True
+        return expected not in value
     if "truthy" in clause:
         return bool(value) is bool(clause.get("truthy"))
     return False
@@ -3435,6 +3498,34 @@ def _target_satisfies_capability(
 
 
 
+AI_GATEWAY_CAPABILITY_UID = "01KTWS3D6T-5TAZ"
+
+
+def object_has_ai_gateway_capability(obj: dict[str, Any] | None) -> bool:
+    if not isinstance(obj, dict):
+        return False
+    capabilities = obj.get("capabilities")
+    return isinstance(capabilities, list) and AI_GATEWAY_CAPABILITY_UID in capabilities
+
+
+def object_type_satisfies(required_type: Any, actual_type: Any, target: dict[str, Any] | None = None) -> bool:
+    """True when actual_type matches required_type, including a migrated AI gateway.
+
+    A network_service whose capabilities contain the AI Gateway capability satisfies
+    an objectType of ai_gateway, so existing ReferenceArchitecture slots and constraints
+    keep matching after the optional migration.
+    """
+    if not required_type:
+        return True
+    if actual_type == required_type:
+        return True
+    return (
+        required_type == "ai_gateway"
+        and actual_type == "network_service"
+        and object_has_ai_gateway_capability(target)
+    )
+
+
 def _sdp_deployable_objects(
     sdp: dict[str, Any], catalog_by_id: dict[str, dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -3467,7 +3558,9 @@ def _sdp_deployable_objects(
 
 def _matches_object_condition(obj: dict[str, Any], condition: dict[str, Any], catalog_by_id: dict[str, dict[str, Any]]) -> bool:
     for key, value in condition.items():
-        if key in ("diagramTier", "objectType") and obj.get(key) != value:
+        if key == "diagramTier" and obj.get(key) != value:
+            return False
+        if key == "objectType" and not object_type_satisfies(value, obj.get("objectType"), obj.get("target")):
             return False
         if key == "capability" and not _target_satisfies_capability(
             obj.get("ref"), obj.get("target"), str(value), catalog_by_id
@@ -3520,7 +3613,7 @@ def _matches_endpoint_filter(
         return False
         
     req_type = filter_dict.get("objectType")
-    if req_type and entry.get("objectType") != req_type:
+    if req_type and not object_type_satisfies(req_type, entry.get("objectType"), entry.get("target")):
         return False
         
     req_cap = filter_dict.get("capability")
@@ -3574,7 +3667,7 @@ def evaluate_ra_constraints(
                 req_tier = req.get("diagramTier")
                 req_capability = req.get("capability")
                 satisfied = any(
-                    (not req_type or o.get("objectType") == req_type)
+                    (not req_type or object_type_satisfies(req_type, o.get("objectType"), o.get("target")))
                     and (not req_tier or o.get("diagramTier") == req_tier)
                     and (not req_capability or _target_satisfies_capability(
                         o.get("ref"), o.get("target"), str(req_capability), catalog_by_id
@@ -3679,7 +3772,7 @@ def validate_sdp_reference_architecture_slots(
 
             satisfied = False
             for o in sdp_objects:
-                if req_type and o.get("objectType") != req_type:
+                if req_type and not object_type_satisfies(req_type, o.get("objectType"), o.get("target")):
                     continue
                 if req_tier and o.get("diagramTier") != req_tier:
                     continue
@@ -4159,7 +4252,7 @@ def validate_software_deployment_pattern(
                                 elif "enabled" not in auto:
                                     failures.append(f"{path}: tierVariants[{idx}].serviceGroupVariants[{sgv_idx}].autoscaling missing required field 'enabled'")
 
-    # Check for reference-only shared service dependencies
+    # Check for reference-only service definition dependencies
     if obj.get("catalogStatus") == "complete":
         referenced_uids = set()
         extract_referenced_uids(obj, referenced_uids)
@@ -4173,7 +4266,7 @@ def validate_software_deployment_pattern(
                     ref_only_deps.append(f"'{ref_obj.get('name') or ref_uid}' ({ref_uid})")
         if ref_only_deps:
             failures.append(
-                f"[{object_id}] SoftwareDeploymentPattern cannot be marked catalogStatus: complete because it depends on reference-only shared services: {', '.join(ref_only_deps)}. "
+                f"[{object_id}] SoftwareDeploymentPattern cannot be marked catalogStatus: complete because it depends on reference-only service definitions: {', '.join(ref_only_deps)}. "
                 "SDPs with reference-only dependencies are capped at catalogStatus: documentation (or incomplete/stub) and cannot be marked complete or deployment-ready."
             )
 
@@ -4254,9 +4347,14 @@ def dr_matches_domain(
     if linked_uid:
         linked_obj = catalog_by_id.get(str(linked_uid))
         if linked_obj:
-            if linked_obj.get("type") == "capability" and linked_obj.get("domain") == domain_id:
+            if linked_obj.get("type") == "capability" and (
+                linked_obj.get("domain") == domain_id
+                or (isinstance(linked_obj.get("domainLabel"), dict) and linked_obj["domainLabel"].get("name") == domain_id)
+            ):
                 return True
-            if linked_obj.get("type") == "domain" and linked_obj.get("uid") == domain_id:
+            if linked_obj.get("type") == "domain" and (
+                linked_obj.get("uid") == domain_id or linked_obj.get("name") == domain_id
+            ):
                 return True
 
     dr_uid = obj.get("uid")
@@ -4282,7 +4380,13 @@ def dr_matches_domain(
                             related_cap = req.get("relatedCapability")
                             if related_cap:
                                 cap_obj = catalog_by_id.get(str(related_cap))
-                                if cap_obj and cap_obj.get("domain") == domain_id:
+                                if cap_obj and (
+                                    cap_obj.get("domain") == domain_id
+                                    or (
+                                        isinstance(cap_obj.get("domainLabel"), dict)
+                                        and cap_obj["domainLabel"].get("name") == domain_id
+                                    )
+                                ):
                                     return True
     return False
 
@@ -4633,6 +4737,55 @@ def collect_requirement_capability_refs(requirement_groups: dict[str, dict[str, 
 
 
 
+def validate_domain_label(obj: dict[str, Any], path: Path, failures: list[str]) -> None:
+    if "domainLabel" not in obj or obj.get("domainLabel") is None:
+        return
+    label = obj.get("domainLabel")
+    if not isinstance(label, dict):
+        failures.append(f"{path}: Change domainLabel to a mapping with a required name")
+        return
+    unknown = sorted(str(key) for key in label if key not in DOMAIN_LABEL_KEYS)
+    if unknown:
+        failures.append(f"{path}: Unknown keys inside domainLabel: {unknown}")
+    name = label.get("name")
+    if not isinstance(name, str) or not name.strip():
+        failures.append(f"{path}: domainLabel.name is a required non-empty string")
+    if "icon" in label and label.get("icon") is not None and not isinstance(label.get("icon"), str):
+        failures.append(f"{path}: domainLabel.icon must be a string when present")
+
+
+def validate_diagram_order_entries(
+    obj: dict[str, Any],
+    path: Path,
+    catalog_by_id: dict[str, dict[str, Any]],
+    failures: list[str],
+    warnings: list[str],
+) -> None:
+    order = obj.get("diagramOrder")
+    if order is None:
+        return
+    if not isinstance(order, dict):
+        failures.append(f"{path}: Change diagramOrder to a mapping with optional logical and deployment lists")
+        return
+    for view in ("logical", "deployment"):
+        entries = order.get(view)
+        if entries is None:
+            continue
+        if not isinstance(entries, list):
+            failures.append(f"{path}: Change diagramOrder.{view} to a list of {{ref, position}} entries")
+            continue
+        for index, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                failures.append(f"{path}: diagramOrder.{view}[{index}] must be a mapping")
+                continue
+            position = entry.get("position")
+            if position is not None and (isinstance(position, bool) or not isinstance(position, int) or position < 1):
+                failures.append(f"{path}: diagramOrder.{view}[{index}].position must be a positive integer (got {position!r})")
+            ref = entry.get("ref")
+            if is_non_empty(ref) and ref not in catalog_by_id and not str(ref).startswith("ext:"):
+                warnings.append(f"{path}: diagramOrder.{view}[{index}].ref '{ref}' resolves to no catalog object and is not an ext: id")
+
+
 def validate_capability(
     obj: dict[str, Any],
     path: Path,
@@ -4642,9 +4795,20 @@ def validate_capability(
     failures: list[str],
     warnings: list[str],
 ) -> None:
+    validate_domain_label(obj, path, failures)
     domain_id = obj.get("domain")
-    if domain_id not in domain_ids:
-        failures.append(f"{path}: Set domain to an existing domain object UID; '{domain_id}' was not found")
+    capability_uid = str(obj.get("uid") or "")
+    if is_non_empty(domain_id):
+        warnings.append(f"WARNING {capability_uid} deprecated field domain: use domainLabel")
+        if domain_id not in domain_ids:
+            failures.append(f"{path}: Set domain to an existing domain object UID; '{domain_id}' was not found")
+        else:
+            label = domain_label_of(obj)
+            domain_obj = catalog_by_id.get(str(domain_id))
+            if label and isinstance(domain_obj, dict) and domain_label_disagrees(obj.get("domainLabel") or {}, domain_obj):
+                warnings.append(
+                    f"WARNING {capability_uid} domainLabel differs from domain {domain_id}: using domainLabel"
+                )
     capability_id = obj.get("uid")
     if is_non_empty(capability_id) and capability_id not in requirement_capability_refs:
         message = (
@@ -4657,7 +4821,7 @@ def validate_capability(
             warnings.append(message)
     implementations = obj.get("implementations", [])
     if not isinstance(implementations, list):
-        failures.append(f"{path}: Change implementations to a list of TechnologyComponent or shared service mappings")
+        failures.append(f"{path}: Change implementations to a list of TechnologyComponent or service definition mappings")
         return
     owner = obj.get("owner")
     if implementations and not (isinstance(owner, dict) and is_non_empty(owner.get("team"))):
@@ -4673,7 +4837,7 @@ def validate_capability(
         ref = implementation.get("ref")
         target = catalog_by_id.get(str(ref)) if is_non_empty(ref) else None
         if not target or target.get("type") not in {"technology_component", "runtime_service", "data_store_service", "network_service", "ai_gateway"}:
-            failures.append(f"{context}: Set ref to an existing TechnologyComponent or shared service UID; capability lifecycle applies only to discrete vendor product versions or shared enterprise services")
+            failures.append(f"{context}: Set ref to an existing TechnologyComponent or service definition UID; capability lifecycle applies only to discrete vendor product versions or shared enterprise services")
         lifecycle_status = implementation.get("lifecycleStatus")
         if lifecycle_status not in VALID_IMPLEMENTATION_STATUSES:
             failures.append(
@@ -4824,9 +4988,9 @@ def validate_applicability_shape(applicability: Any, context: str, failures: lis
                 continue
             if not is_non_empty(clause.get("field")):
                 failures.append(f"{clause_context}: Add field")
-            predicates = [key for key in ("equals", "in", "contains", "truthy") if key in clause]
+            predicates = [key for key in ("equals", "in", "contains", "notContains", "truthy") if key in clause]
             if not predicates:
-                failures.append(f"{clause_context}: Add equals, in, contains, or truthy")
+                failures.append(f"{clause_context}: Add equals, in, contains, notContains, or truthy")
             if "truthy" in clause and not isinstance(clause.get("truthy"), bool):
                 failures.append(f"{clause_context}: Set truthy to true or false")
             if "in" in clause and not isinstance(clause.get("in"), list):
@@ -5753,6 +5917,10 @@ def main(argv: list[str] | None = None) -> int:
             validate_vocabulary_proposal(obj, path, workspace_vocabulary, failures, warnings)
             continue
         validate_against_schema(obj, path, schemas, failures, warnings)
+        if obj.get("type") == "ai_gateway":
+            warnings.append(
+                f"{path}: WARNING deprecated type ai_gateway: migrate to network_service with the AI Gateway capability"
+            )
         validate_internal_component_configuration_refs(obj, path, catalog_by_id, failures)
         validate_product_service_architecture_refs(obj, path, failures)
         if obj.get("type") == "capability":
@@ -5796,8 +5964,25 @@ def main(argv: list[str] | None = None) -> int:
         if obj.get("type") == "relationship":
             validate_relationship(obj, path, catalog_by_id, failures)
             validate_protocol_family(obj, path, catalog_by_id, warnings)
+        if obj.get("type") == "domain":
+            warnings.append("WARNING deprecated type domain: domain is now a label on capability")
+        if obj.get("type") == "diagram_layout":
+            warnings.append("WARNING deprecated type diagram_layout: box order now lives on the pattern")
         if obj.get("type") == "software_deployment_pattern":
             validate_exposed_through(obj, path, catalog_by_id, failures, exposure_role_context)
+            validate_diagram_order_entries(obj, path, catalog_by_id, failures, warnings)
+            if isinstance(obj.get("diagramOrder"), dict):
+                pattern_uid = str(obj.get("uid") or "")
+                layouts = [
+                    other for other in catalog_by_id.values()
+                    if other.get("type") == "diagram_layout" and other.get("pattern") == pattern_uid
+                ]
+                layouts.sort(key=lambda item: str(item.get("uid") or ""))
+                if layouts and diagram_order_disagrees(obj.get("diagramOrder") or {}, layouts[0]):
+                    layout_uid = str(layouts[0].get("uid") or "")
+                    warnings.append(
+                        f"WARNING {pattern_uid} diagramOrder differs from diagram_layout {layout_uid}: using diagramOrder"
+                    )
         if obj.get("type") == "reference_architecture":
             validate_fills(obj, path, catalog_by_id, failures, exposure_role_context)
         if obj.get("type") == "diagram_layout":
@@ -5924,9 +6109,9 @@ def main(argv: list[str] | None = None) -> int:
                         prov_model = ref_obj.get("provisioningModel", "reference-only")
                         if prov_model != "deployable":
                             failures.append(
-                                f"Deployment readiness check failed: Shared service '{ref_obj.get('name') or ref_uid}' "
+                                f"Deployment readiness check failed: Service definition '{ref_obj.get('name') or ref_uid}' "
                                 f"(type: {ref_obj.get('type')}, uid: {ref_uid}) in SDP closed graph is reference-only (provisioningModel: {prov_model}). "
-                                f"Deployment-ready patterns must compose only deployable shared services."
+                                f"Deployment-ready patterns must compose only deployable service definitions."
                             )
 
             if not failures:
@@ -5968,6 +6153,8 @@ def main(argv: list[str] | None = None) -> int:
             print("Validation warnings:")
             for warning in warnings:
                 print(f"- {warning}")
+        if catalog_uses_shared_services_alias(objects, workspace_root):
+            print(SHARED_SERVICES_ALIAS_NOTE)
         return 1
 
     if warnings and not args.quiet and not args.summary_only:
@@ -5978,6 +6165,8 @@ def main(argv: list[str] | None = None) -> int:
 
     print("")
     print(f"Validated {len(files)} catalog files successfully.")
+    if catalog_uses_shared_services_alias(objects, workspace_root):
+        print(SHARED_SERVICES_ALIAS_NOTE)
     return 0
 
 

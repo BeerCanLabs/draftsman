@@ -29,7 +29,7 @@ can add requirements without changing the object's intrinsic type.
 ## Engineering Objects
 
 Engineering objects represent first-party software components that are authored
-by the engineering team and deployed inside or on top of Shared Services Objects.
+by the engineering team and deployed on service definitions.
 
 | Object type | YAML `type` | What it represents | Relationship |
 |---|---|---|---|
@@ -63,10 +63,11 @@ deprecated. The infrastructure team records `listeners`
 (name, protocol, port) on RuntimeService, DataStoreService, NetworkService and
 Host definitions. See [software-deployment-patterns.md](software-deployment-patterns.md).
 
-## Shared Services Objects
+## Service Definitions
 
-Shared Services Objects are service definitions: reusable infrastructure
-standards that the infrastructure team defines and owns (including DR, backups
+A service definition (formerly shared service) describes a reusable service that
+products instantiate, such as a runtime, data store, network service or host.
+The infrastructure team defines and owns these standards (including DR, backups
 and HA). A product team consumes a definition; it does not place it. A
 SoftwareDeploymentPattern places only ProductComponents and DataComponents. It
 consumes a definition through `substrate` on a service group (runtime or host),
@@ -78,21 +79,32 @@ on components and instances, never on a definition. Ratcheted validation rules
 `sdp-placement-types` and `relationship-definition-endpoint` check these two
 boundaries.
 
+The default catalog folder remains `catalog/shared-services/`, and the owner
+role remains `shared-services`. Those identifiers are aliases for the service
+definitions category. `paths.serviceDefinitionsFolder` still overrides the
+folder when set. `catalog/service-definitions` is not read as the definitions
+folder unless that override names it, and `service-definitions` is not an owner
+role.
+
 | Object type | YAML `type` | What it represents | Deployable role |
 |---|---|---|---|
-| TechnologyComponent | `technology_component` | A discrete vendor product, agent, operating system, compute platform, software package, or appliance product at a specific product/version level. | Deployed as an ingredient inside Hosts and service objects. |
-| Host | `host` | An operational platform that combines an operating system, compute platform, and required host capabilities such as authentication, logging, monitoring, and patching. | Deploys the runtime substrate for self-managed services. |
-| RuntimeService | `runtime_service` | Reusable runtime behavior such as web, app, cache, worker, messaging, or serverless runtime. | Deploys runtime behavior on a Host or through PaaS, SaaS, or appliance delivery. |
-| DataStoreService | `data_store_service` | Durable data behavior such as database, file, object, search, analytics, or storage. | Deploys persistence behavior on a Host or through PaaS, SaaS, or appliance delivery. |
-| NetworkService | `network_service` | Network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, or traffic inspection. | Deploys network and traffic-control behavior that other objects connect through or are protected by. |
-| ReferenceArchitecture | `reference_architecture` | A reusable deployment approach that SoftwareDeploymentPatterns may follow. | Documents a canonical assembly pattern. |
+| Host | `host` | A service definition for an operational platform that combines an operating system, compute platform, and required host capabilities such as authentication, logging, monitoring, and patching. | Deploys the runtime substrate for self-managed services. |
+| RuntimeService | `runtime_service` | A service definition for reusable runtime behavior such as web, app, cache, worker, messaging, or serverless runtime. | Deploys runtime behavior on a Host or through PaaS, SaaS, or appliance delivery. |
+| DataStoreService | `data_store_service` | A service definition for durable data behavior such as database, file, object, search, analytics, or storage. | Deploys persistence behavior on a Host or through PaaS, SaaS, or appliance delivery. |
+| NetworkService | `network_service` | A service definition for network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, traffic inspection, or AI/LLM gateway routing. An AI gateway is a NetworkService whose capabilities include the AI Gateway capability. | Deploys network and traffic-control behavior that other objects connect through or are protected by. |
 
-### Deciding `serviceRole` for a shared-services object
+Technology components live in the same `catalog/shared-services/` folder and
+keep the `shared-services` owner role as an alias, but a technology component
+is not a service definition. See Technology Components below.
+
+### Deciding `serviceRole` for a service definition
 
 `serviceRole` exists on `runtime_service`, `data_store_service`,
-`network_service`, `host` and `ai_gateway`. Service owners decide which of two
-things an object under `shared-services` is and record it, so the ratcheted
-rules read it the same way:
+`network_service` and `host`. Deprecated `ai_gateway` objects keep the same
+field while they remain unmigrated. Service owners decide which of two
+things an object in the service definitions folder (alias `shared-services`) is
+and record it, so the ratcheted rules read it the same way. Definitions and
+instances keep today's `serviceRole` meaning:
 
 - **definition** (the default for an unmarked object in the definitions
   folder): a standard solution that each product deploys for itself. Test: if
@@ -119,6 +131,16 @@ answers "what do I call?". Set `serviceRole: instance` explicitly on every
 external service that lives in the definitions folder; leave definitions
 unmarked or mark them `definition`.
 
+## Technology Components
+
+| Object type | YAML `type` | What it represents | Deployable role |
+|---|---|---|---|
+| TechnologyComponent | `technology_component` | A technology component: a discrete vendor product, agent, operating system, compute platform, software package, or appliance product at a specific product/version level. It is not a service definition. | Deployed as an ingredient inside Hosts and service objects. |
+
+Technology components stay in `catalog/shared-services/technology-components/`
+beside the service definitions. The browser lists them under Supporting Content
+> Technology Components.
+
 ## Governance Objects
 
 | Object type | YAML `type` | What it does |
@@ -126,6 +148,7 @@ unmarked or mark them `definition`.
 | Capability | `capability` | Names an ability required by architecture and records company-approved TechnologyComponents for satisfying that ability. |
 | RequirementGroup | `requirement_group` | Groups requirements used by the Draftsman during interviews and by validation after authoring. |
 | Domain | `domain` | Names a planning area such as compute, observability, identity, or data; membership is generated from `Capability.domain`. |
+| ReferenceArchitecture | `reference_architecture` | A reusable deployment approach that SoftwareDeploymentPatterns may follow. It stays in `catalog/governance/reference-architectures/` and is not a service definition. |
 | DecisionRecord | `decision_record` | Records an architecture decision, risk, exception, or rationale. |
 | DraftingSession | `drafting_session` | Stores interview memory, source material, assumptions, unresolved questions, and generated work while drafting. |
 | Relationship | `relationship` | A call from a caller (`source`) to the listener it lands on (`target` owns it, `targetListener` names it). `flow: inbound`, `flow: bidirectional` and free-text `externalTarget` are deprecated but still accepted. |

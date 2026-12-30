@@ -15,6 +15,26 @@ const objectAliasLookup = (() => {
   return lookup;
 })();
 const catalogIndexes = browserData.indexes || {};
+function hasLegacyAiGateways() {
+  return allObjects.some(object => object.type === 'ai_gateway');
+}
+function applyLegacyAiGatewayNav() {
+  const architecture = CATEGORY_CONFIG.find(category => category.id === 'architecture');
+  if (!architecture) return;
+  const present = hasLegacyAiGateways();
+  architecture.filters.forEach(filter => {
+    if (filter.id === 'all') {
+      filter.types = filter.types.filter(type => type !== 'ai_gateway');
+      if (present) filter.types.push('ai_gateway');
+    }
+  });
+  architecture.filters = architecture.filters.filter(filter => filter.id !== 'ai_gateway');
+  architecture.rows = architecture.rows.filter(row => row.id !== 'ai_gateway');
+  if (present) {
+    architecture.filters.push({ id: 'ai_gateway', label: 'AI Gateways', types: ['ai_gateway'] });
+    architecture.rows.push({ id: 'ai_gateway', label: 'AI Gateways', types: ['ai_gateway'] });
+  }
+}
 const domainCapabilitiesIndex = catalogIndexes.domainCapabilities || {};
 const businessTaxonomy = browserData.businessTaxonomy || { pillars: [] };
 const businessPillarLookup = Object.fromEntries((businessTaxonomy.pillars || []).map(pillar => [pillar.id, pillar]));
@@ -165,27 +185,47 @@ const DT_MAP_PRESETS = {
 // ───────────────────────────────────────────────────────────────────────────
 
 const SERVICE_OBJECT_TYPES = ['runtime_service', 'data_store_service', 'network_service'];
+const SERVICE_DEFINITION_TYPES = ['host', 'runtime_service', 'data_store_service', 'network_service'];
 const DEPLOYABLE_STANDARD_TYPES = ['host', 'runtime_service', 'data_store_service', 'network_service', 'product_component', 'data_component', 'product_component'];
+const CATEGORY_ALIASES = {
+  'shared-services': 'service-definitions',
+  'shared_services': 'service-definitions',
+  'shared services': 'service-definitions'
+};
+const AI_GATEWAY_CAPABILITY_UID = '01KTWS3D6T-5TAZ';
 const CATEGORY_CONFIG = [
   {
     id: 'architecture',
     label: 'Architecture Content',
     filters: [
-      { id: 'all', label: 'All', types: ['software_deployment_pattern', 'reference_architecture', 'host', 'runtime_service', 'data_store_service', 'network_service', 'product_component', 'data_component', 'product_component'] },
+      { id: 'all', label: 'All', types: ['software_deployment_pattern', 'reference_architecture', 'product_component', 'data_component', 'product_component'] },
       { id: 'software_deployment_pattern', label: 'Software Deployment Patterns', types: ['software_deployment_pattern'] },
       { id: 'reference_architecture', label: 'Reference Architectures', types: ['reference_architecture'] },
-      { id: 'deployable_objects', label: 'Deployable Objects', types: DEPLOYABLE_STANDARD_TYPES }
+      { id: 'deployable_objects', label: 'Deployable Objects', types: ['product_component', 'data_component'] }
     ],
     rows: [
       { id: 'software_deployment_pattern', label: 'Software Deployment Patterns', types: ['software_deployment_pattern'] },
       { id: 'reference_architecture', label: 'Reference Architectures', types: ['reference_architecture'] },
-      { id: 'host', label: 'Hosts', types: ['host'] },
-      { id: 'runtime_service', label: 'Runtime Services', types: ['runtime_service'] },
-      { id: 'data_store_service', label: 'DataStoreServices', types: ['data_store_service'] },
-      { id: 'network_service', label: 'Network Services', types: ['network_service'] },
       { id: 'product_component', label: 'Product Components', types: ['product_component'] },
       { id: 'data_component', label: 'Data Components', types: ['data_component'] },
       { id: 'product_component', label: 'ProductComponents', types: ['product_component'] }
+    ]
+  },
+  {
+    id: 'service-definitions',
+    label: 'Service Definitions',
+    filters: [
+      { id: 'all', label: 'All', types: SERVICE_DEFINITION_TYPES },
+      { id: 'host', label: 'Hosts', types: ['host'] },
+      { id: 'runtime_service', label: 'Runtime Services', types: ['runtime_service'] },
+      { id: 'data_store_service', label: 'DataStoreServices', types: ['data_store_service'] },
+      { id: 'network_service', label: 'Network Services', types: ['network_service'] }
+    ],
+    rows: [
+      { id: 'host', label: 'Hosts', types: ['host'] },
+      { id: 'runtime_service', label: 'Runtime Services', types: ['runtime_service'] },
+      { id: 'data_store_service', label: 'DataStoreServices', types: ['data_store_service'] },
+      { id: 'network_service', label: 'Network Services', types: ['network_service'] }
     ]
   },
   {
@@ -219,15 +259,16 @@ const CATEGORY_CONFIG = [
       { id: 'all', label: 'All', types: ['capability', 'requirement_group', 'domain'] },
       { id: 'capability', label: 'Capabilities', types: ['capability'] },
       { id: 'requirement_group', label: 'Requirement Groups', types: ['requirement_group'] },
-      { id: 'domain', label: 'Strategy Map', types: ['domain'] }
+      { id: 'domain', label: 'Strategy Domains (deprecated)', types: ['domain'] }
     ],
     rows: [
       { id: 'capability', label: 'Capabilities', types: ['capability'] },
       { id: 'requirement_group', label: 'Requirement Groups', types: ['requirement_group'] },
-      { id: 'domain', label: 'Strategy Domains', types: ['domain'] }
+      { id: 'domain', label: 'Strategy Domains (deprecated)', types: ['domain'] }
     ]
   }
 ];
+applyLegacyAiGatewayNav();
 let activeCategory = 'architecture';
 let activeFilter = 'all';
 let currentDetailId = null;
@@ -374,8 +415,20 @@ function setHashState(values) {
   }, 0);
 }
 
+function hasLegacyDomainObjects() {
+  return allObjects.some(object => object.type === 'domain');
+}
+
 function categoryConfig(categoryId = activeCategory) {
-  return CATEGORY_CONFIG.find(category => category.id === categoryId) || CATEGORY_CONFIG[0];
+  const category = CATEGORY_CONFIG.find(item => item.id === categoryId) || CATEGORY_CONFIG[0];
+  if (category.id !== 'framework' || hasLegacyDomainObjects()) return category;
+  return {
+    ...category,
+    filters: category.filters.filter(filter => filter.id !== 'domain').map(filter => (
+      filter.id === 'all' ? { ...filter, types: filter.types.filter(type => type !== 'domain') } : filter
+    )),
+    rows: category.rows.filter(row => row.id !== 'domain')
+  };
 }
 
 function activeFilterConfig() {
@@ -641,9 +694,18 @@ function applyRouteFromHash() {
     renderHomeView();
     return;
   }
-  const category = params.get('category');
-  activeCategory = CATEGORY_CONFIG.some(item => item.id === category) ? category : 'architecture';
+  const requestedCategory = params.get('category');
+  const aliasedCategory = CATEGORY_ALIASES[requestedCategory] || requestedCategory;
   const requestedFilter = params.get('filter');
+  if (SERVICE_DEFINITION_TYPES.includes(requestedFilter) && (!requestedCategory || requestedCategory === 'architecture' || CATEGORY_ALIASES[requestedCategory])) {
+    activeCategory = 'service-definitions';
+  } else if (CATEGORY_CONFIG.some(item => item.id === aliasedCategory)) {
+    activeCategory = aliasedCategory;
+  } else if (SERVICE_DEFINITION_TYPES.includes(requestedFilter)) {
+    activeCategory = 'service-definitions';
+  } else {
+    activeCategory = 'architecture';
+  }
   const categoryFilters = categoryConfig(activeCategory).filters;
   activeFilter = categoryFilters.some(item => item.id === requestedFilter)
     ? requestedFilter
@@ -1379,6 +1441,11 @@ function applicabilityClauseMatches(object, clause) {
   if (Object.prototype.hasOwnProperty.call(clause, 'contains')) {
     return Array.isArray(value) && value.includes(clause.contains);
   }
+  if (Object.prototype.hasOwnProperty.call(clause, 'notContains')) {
+    if (value == null) return true;
+    if (!Array.isArray(value)) return true;
+    return !value.includes(clause.notContains);
+  }
   if (Object.prototype.hasOwnProperty.call(clause, 'truthy')) {
     return Boolean(value) === Boolean(clause.truthy);
   }
@@ -1776,10 +1843,11 @@ function acceptableUseGroups() {
       if (!implementations.length) {
         return;
       }
-      const domainId = capability.domain || 'domain.unassigned';
-      const domain = objectLookup[domainId] || {
+      const tile = capabilityDomainTile(capability);
+      const domainId = tile.id;
+      const domain = {
         id: domainId,
-        name: capability.domain || 'Unassigned Domain',
+        name: tile.name,
         description: ''
       };
       if (!groups.has(domainId)) {
@@ -3559,31 +3627,31 @@ const OBJECT_TYPE_GUIDE = {
     {
       type: 'technology_component',
       label: 'Technology Component',
-      purpose: 'A discrete vendor product, agent, operating system, platform, or software package with a specific product/version lifecycle.',
+      purpose: 'A technology component: a discrete vendor product, agent, operating system, platform, or software package with a specific product/version lifecycle. It is not a service definition.',
       deployableRole: 'Deployed as an ingredient inside Hosts and service objects.'
     },
     {
       type: 'host',
       label: 'Host',
-      purpose: 'An operational platform that combines an operating system, compute platform, and required host capabilities.',
+      purpose: 'A service definition for an operational platform that combines an operating system, compute platform, and required host capabilities.',
       deployableRole: 'Deploys the runtime substrate for self-managed services.'
     },
     {
       type: 'runtime_service',
       label: 'Runtime Service',
-      purpose: 'A reusable behavioral service such as web, app, cache, worker, messaging, or serverless runtime.',
+      purpose: 'A service definition (formerly shared service) for reusable runtime behavior such as web, app, cache, worker, messaging, or serverless runtime.',
       deployableRole: 'Deploys runtime behavior on a host or through PaaS, SaaS, or appliance delivery.'
     },
     {
       type: 'data_store_service',
       label: 'DataStoreService',
-      purpose: 'A reusable service for durable data such as database, file, object, search, analytics, or storage.',
+      purpose: 'A service definition for durable data such as database, file, object, search, analytics, or storage.',
       deployableRole: 'Deploys persistence behavior on a host or through PaaS, SaaS, or appliance delivery.'
     },
     {
       type: 'network_service',
       label: 'NetworkService',
-      purpose: 'Reusable network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN, load balancing, ingress, WAF, firewalling, proxying, or traffic inspection.',
+      purpose: 'A service definition for network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN, load balancing, ingress, WAF, firewalling, proxying, or traffic inspection.',
       deployableRole: 'Deploys network and traffic-control behavior that other objects connect through or are protected by.'
     },
     {
@@ -3609,7 +3677,7 @@ const OBJECT_TYPE_GUIDE = {
     { type: 'capability', label: 'Capability', purpose: 'Names an ability required by architecture and records company-approved Technology Components for it.' },
     { type: 'requirement_group', label: 'Requirement Group', purpose: 'Groups requirements used by the Draftsman during interviews and by validation after authoring.' },
     { type: 'domain', label: 'Domain', purpose: 'Groups capabilities into a planning area such as compute, observability, identity, or data.' },
-    { type: 'reference_architecture', label: 'Reference Architecture', purpose: 'Documents a reusable deployment approach that Software Deployment Patterns may follow.' },
+    { type: 'reference_architecture', label: 'Reference Architecture', purpose: 'Documents a reusable deployment approach that Software Deployment Patterns may follow. It is not a service definition.' },
     { type: 'decision_record', label: 'Decision Record', purpose: 'Records an architecture decision, risk, exception, or rationale.' },
     { type: 'drafting_session', label: 'Drafting Session', purpose: 'Stores interview memory, assumptions, unresolved questions, and generated work while drafting.' },
     { type: 'object_patch', label: 'Object Patch', purpose: 'A workspace overlay that changes selected fields on a framework-owned object without copying the full object.' },
@@ -3779,7 +3847,7 @@ function renderCompanyOnboardingView() {
           <li>Capability owners are identified wherever implementations are mapped.</li>
           <li>Approved capabilities are referenced by Requirement Group requirements.</li>
           <li>Acceptable-use Technology Components are mapped by capability.</li>
-          <li>Baseline Hosts, Runtime Services, DataStoreServices, and Network Services exist for common deployment patterns.</li>
+          <li>Baseline service definitions for Hosts, Runtime Services, DataStoreServices, and Network Services exist for common deployment patterns.</li>
           <li>Validation passes and the generated browser reflects the catalog.</li>
         </ul>
       </section>
@@ -3915,16 +3983,38 @@ function focusMainHeading() {
   heading.focus({ preventScroll: true });
 }
 
+const UNASSIGNED_DOMAIN_ID = 'domain.unassigned';
+
+function capabilityDomainTile(capability) {
+  const label = capability.domainLabel;
+  if (label && typeof label === 'object' && String(label.name || '').trim()) {
+    const name = String(label.name).trim();
+    return { id: `label:${name}`, name, icon: label.icon || '' };
+  }
+  const domainId = capability.domain || '';
+  if (domainId && objectLookup[domainId]) {
+    const domain = objectLookup[domainId];
+    const name = String(domain.name || domainId).trim();
+    return { id: `label:${name}`, name, icon: domain.icon || '' };
+  }
+  if (domainId) {
+    return { id: `label:${domainId}`, name: domainId, icon: '' };
+  }
+  return { id: UNASSIGNED_DOMAIN_ID, name: 'Unassigned', icon: '' };
+}
+
 function acceptableUseDomainModels({ includeEmpty = false } = {}) {
   const indexedDomains = catalogIndexes.domainCapability?.domains;
   if (Array.isArray(indexedDomains)) {
     return indexedDomains.map(indexDomain => {
       const domainId = indexDomain.id || indexDomain.uid || 'domain.unassigned';
-      const domain = objectLookup[domainId] || {
+      const domain = {
         id: domainId,
         uid: domainId,
         name: indexDomain.name || domainId,
-        description: indexDomain.description || ''
+        description: indexDomain.description || '',
+        iconSrc: indexDomain.iconSrc || '',
+        iconKind: indexDomain.iconKind || ''
       };
       const capabilityGroups = (indexDomain.capabilities || []).map(indexCapability => {
         const capabilityId = indexCapability.id || indexCapability.uid;
@@ -3952,19 +4042,17 @@ function acceptableUseDomainModels({ includeEmpty = false } = {}) {
 
   const groups = new Map();
   allObjects
-    .filter(object => object.type === 'domain')
-    .forEach(domain => {
-      groups.set(domain.id, { domain, capabilityGroups: [], rows: [] });
-    });
-  allObjects
     .filter(object => object.type === 'capability')
     .sort((a, b) => a.name.localeCompare(b.name))
     .forEach(capability => {
-      const domainId = capability.domain || 'domain.unassigned';
-      const domain = objectLookup[domainId] || {
+      const tile = capabilityDomainTile(capability);
+      const domainId = tile.id;
+      const domain = {
         id: domainId,
-        name: capability.domain || 'Unassigned Domain',
-        description: ''
+        uid: domainId,
+        name: tile.name,
+        description: '',
+        icon: tile.icon
       };
       if (!groups.has(domainId)) {
         groups.set(domainId, { domain, capabilityGroups: [], rows: [] });
@@ -4001,23 +4089,20 @@ function acceptableUseDomainModels({ includeEmpty = false } = {}) {
     });
 }
 
-// Technology Standards shows every Domain object in the catalog (framework
-// built-ins, workspace domains and overlays), including domains with no
-// capabilities or no mapped technologies, sorted by name. Capabilities with no
-// domain collect on one Unassigned tile, last. Membership comes from
-// Capability.domain (via the domain/capability index when it is present).
-const UNASSIGNED_DOMAIN_ID = 'domain.unassigned';
-
+// Technology Standards shows one tile per distinct domainLabel.name (legacy
+// capabilities with only domain use that domain's name). Names group by exact
+// text after trimming. Unassigned is last and omitted when empty.
 function technologyStandardsDomainModels() {
   const groups = acceptableUseDomainModels({ includeEmpty: true });
   const isUnassigned = group => group.domain.id === UNASSIGNED_DOMAIN_ID;
   return groups
-    .map(group => (isUnassigned(group) && !objectLookup[UNASSIGNED_DOMAIN_ID]
+    .map(group => (isUnassigned(group)
       ? { ...group, domain: { ...group.domain, name: 'Unassigned' } }
       : group))
     .filter(group => !isUnassigned(group) || group.capabilityGroups.length > 0)
     .sort((a, b) => Number(isUnassigned(a)) - Number(isUnassigned(b))
-      || (a.domain.name || a.domain.id || '').localeCompare(b.domain.name || b.domain.id || ''));
+      || (a.domain.name || '').toLowerCase().localeCompare((b.domain.name || '').toLowerCase())
+      || ((a.domain.name || '') < (b.domain.name || '') ? -1 : (a.domain.name || '') > (b.domain.name || '') ? 1 : 0));
 }
 
 function acceptableUseStats(groups) {
@@ -4449,7 +4534,7 @@ function technologyStandardsDomainTileMarkup(group) {
 // field (an image path, a framework pictogram key, or a pictogram matching the
 // name / file stem) into iconSrc; anything else gets the monogram.
 function domainIconMarkup(domain) {
-  const source = domain.uid ? (objectLookup[domain.uid] || domain) : domain;
+  const source = (domain.iconSrc ? domain : null) || (domain.uid ? (objectLookup[domain.uid] || domain) : domain);
   return tileIconMarkup(source, source.name || domain.name || domain.id, source.uid || domain.id);
 }
 
@@ -4580,7 +4665,7 @@ function renderTechnologyStandardsView({ domainId = null, capabilityId = null } 
           <p>Company-approved technologies, by domain</p>
         </div>
         <div class="home-tiles tech-standards-grid">
-          ${groups.map(technologyStandardsDomainTileMarkup).join('') || '<p class="empty-state">No Domain objects are in this catalog yet.</p>'}
+          ${groups.map(technologyStandardsDomainTileMarkup).join('') || '<p class="empty-state">No capabilities are in this catalog yet.</p>'}
         </div>
       </div>
     `;
@@ -4936,6 +5021,15 @@ function sdmServiceGroupsMarkup(object) {
         ${groups.map(group => {
           const scalingUnit = group.scalingUnit ? scalingUnits.get(group.scalingUnit) : null;
           const deployableEntries = group.deployableObjects || [];
+          const resolvedEntries = deployableEntries.map(entry => {
+            const resolved = entry.ref ? objectLookup[entry.ref] : null;
+            return {
+              ...entry,
+              resolvedType: resolved?.type || entry.objectType || '',
+              resolvedTypeLabel: resolved?.typeLabel || entry.objectType || '',
+              resolvedName: resolved?.name || entry.slot || entry.ref || 'Unnamed'
+            };
+          });
           const productCount = deployableEntries.filter(entry => objectLookup[entry.ref]?.type === 'product_component').length;
           const paasCount = deployableEntries.filter(entry => objectLookup[entry.ref]?.deliveryModel === 'paas').length;
           const saasCount = deployableEntries.filter(entry => objectLookup[entry.ref]?.deliveryModel === 'saas').length;
@@ -4954,6 +5048,7 @@ function sdmServiceGroupsMarkup(object) {
                 ${applianceCount ? applianceBadge() : ''}
                 ${saasCount ? saasBadge() : ''}
               </div>
+              ${resolvedEntries.map(entry => `<div class="interaction-notes">${escapeHtml(entry.resolvedName)}${entry.resolvedTypeLabel ? ` · ${escapeHtml(entry.resolvedTypeLabel)}` : ''}</div>`).join('')}
             </article>
           `;
         }).join('')}
@@ -5124,7 +5219,7 @@ function deliveryModelDetailMarkup(object) {
         </div>
         <dl class="definition-list">
           <dt>Vendor</dt><dd>${escapeHtml(object.vendor || '')}</dd>
-          ${object.capabilities?.length ? `<dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.join(', '))}</dd>` : ''}
+          ${object.capabilities?.length ? `<dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.map(capabilityDisplayName).join(', '))}</dd>` : ''}
           <dt>Data Residency</dt><dd>${escapeHtml(object.dataResidencyCommitment || 'Not documented')}</dd>
           <dt>DPA Notes</dt><dd>${escapeHtml(object.dpaNotes || 'Not documented')}</dd>
           <dt>Vendor SLA</dt><dd>${escapeHtml(object.vendorSLA || 'Not documented')}</dd>
@@ -5149,7 +5244,7 @@ function deliveryModelDetailMarkup(object) {
         </div>
         <dl class="definition-list">
           <dt>Vendor</dt><dd>${escapeHtml(object.vendor || '')}</dd>
-          ${object.capabilities?.length ? `<dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.join(', '))}</dd>` : ''}
+          ${object.capabilities?.length ? `<dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.map(capabilityDisplayName).join(', '))}</dd>` : ''}
           <dt>Authentication Model</dt><dd>${escapeHtml(object.authenticationModel || 'Not documented')}</dd>
           <dt>Vendor SLA</dt><dd>${escapeHtml(object.vendorSLA || 'Not documented')}</dd>
           <dt>Compliance Certs</dt><dd>${escapeHtml((object.complianceCerts || []).join(', ') || 'None documented')}</dd>
@@ -5158,6 +5253,16 @@ function deliveryModelDetailMarkup(object) {
     </section>
     ${requirementGroupByName('PaaS Delivery Requirement Group') ? odcRequirementsMarkup(requirementGroupByName('PaaS Delivery Requirement Group')) : ''}
   `;
+  }
+  if ((!object.deliveryModel || object.deliveryModel === 'self-managed') && object.capabilities?.length) {
+    return `
+    <section class="section-card">
+      <h3>Service Capabilities</h3>
+      <dl class="definition-list">
+        <dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.map(capabilityDisplayName).join(', '))}</dd>
+      </dl>
+    </section>
+    `;
   }
   if (object.deliveryModel === 'appliance') {
     return `
@@ -5171,8 +5276,8 @@ function deliveryModelDetailMarkup(object) {
           </div>
           <dl class="definition-list">
             <dt>Vendor</dt><dd>${escapeHtml(object.vendor || '')}</dd>
-            ${object.capabilities?.length ? `<dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.join(', '))}</dd>` : ''}
-            <dt>Network Placement</dt><dd>${escapeHtml(object.networkPlacement || 'Not documented')}</dd>
+          ${object.capabilities?.length ? `<dt>Capabilities</dt><dd>${escapeHtml(object.capabilities.map(capabilityDisplayName).join(', '))}</dd>` : ''}
+          <dt>Network Placement</dt><dd>${escapeHtml(object.networkPlacement || 'Not documented')}</dd>
             <dt>Patching Owner</dt><dd>${escapeHtml(object.patchingOwner || 'Not documented')}</dd>
             <dt>Compliance Certs</dt><dd>${escapeHtml((object.complianceCerts || []).join(', ') || 'None documented')}</dd>
           </dl>
@@ -6531,8 +6636,10 @@ function renderDetailView() {
         </div>
         <div class="badges">
           <span class="badge">${escapeHtml(object.typeLabel)}</span>
+          ${object.type === 'ai_gateway' || object.deprecatedType ? '<span class="badge">Deprecated</span>' : ''}
           ${object.lifecycleStatus ? lifecycleBadge(object.lifecycleStatus) : ''}
           ${catalogBadge(object.catalogStatus)}
+          ${object.capabilities?.length ? capabilityLabelsMarkup(object.capabilities) : ''}
         </div>
       </div>
       <div class="header-description">${escapeHtml(object.description || 'No description provided.')}</div>
@@ -6998,7 +7105,7 @@ const PALETTE_VIEWS = [
   { id: 'home',                 label: 'Go to Home',                         icon: '⌂', aliases: ['Overview', 'Business Pillars', 'Software Deployment Patterns'] },
   { id: 'technology-standards', label: 'Go to Technology Standards',         icon: '✓', aliases: ['Acceptable Use', 'Technology Lifecycle'] },
   { id: 'manual',               label: 'Open User Manual',                   icon: '?', href: 'user-manual.html' },
-  { id: 'list',                 label: 'Browse catalog objects',             icon: '▤', aliases: ['Drafting Table'] },
+  { id: 'list',                 label: 'Browse catalog objects',             icon: '▤', aliases: ['Drafting Table', 'Shared Services', 'Service Definitions'] },
   { id: 'topology',             label: 'Go to Topology',                     icon: '⇄' },
   { id: 'diagrams',             label: 'Go to Diagrams',                     icon: '◫' },
   { id: 'object-types',         label: 'Go to Object Types',                 icon: '⬡' },

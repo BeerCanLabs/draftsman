@@ -52,6 +52,10 @@ requirements:
   minimumSatisfactions: 1
   requirementMode: mandatory
   naAllowed: false
+  applicability:
+    allOf:
+    - field: capabilities
+      notContains: 01KTWS3D6T-5TAZ
   validAnswerTypes:
   - field
   - technologyComponentConfiguration
@@ -73,6 +77,10 @@ requirements:
   requirementMode: mandatory
   naAllowed: true
   naRationale: Acceptable when the network service does not create or define topology — for example a pure WAN transport device.
+  applicability:
+    allOf:
+    - field: capabilities
+      notContains: 01KTWS3D6T-5TAZ
   validAnswerTypes:
   - field
   - decisionRecord
@@ -91,6 +99,10 @@ requirements:
   minimumSatisfactions: 1
   requirementMode: mandatory
   naAllowed: false
+  applicability:
+    allOf:
+    - field: capabilities
+      notContains: 01KTWS3D6T-5TAZ
   validAnswerTypes:
   - field
   - decisionRecord

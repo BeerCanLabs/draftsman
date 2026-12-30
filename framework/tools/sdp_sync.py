@@ -72,7 +72,7 @@ _UID = re.compile(UID_PATTERN_TEXT)
 _GITHUB_URL = re.compile(
     r"^(?:https?://(?:www\.)?github\.com/|ssh://git@github\.com/|git@github\.com:)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", re.IGNORECASE
 )
-# Object types a product team owns and may sync. Everything else (systems, shared services, registrations,
+# Object types a product team owns and may sync. Everything else (systems, service definitions, registrations,
 # requirement groups, configurations) is central content and is never accepted from a product repository.
 PRODUCT_OWNED_TYPES = ("software_deployment_pattern", "product_component", "data_component", "listener", "relationship", "decision_record")
 # GitHub Actions OIDC. Tokens are short-lived; LEEWAY_SECONDS absorbs clock skew between GitHub and the runner.

@@ -1118,7 +1118,7 @@
         <a class="manual-toc-link" href="#part-3a">3a · Objects</a>
         <a class="manual-toc-sub-link" href="#object-model">Object model</a>
         <a class="manual-toc-sub-link" href="#engineering-objects">Engineering objects</a>
-        <a class="manual-toc-sub-link" href="#shared-services-objects">Shared services objects</a>
+        <a class="manual-toc-sub-link" href="#shared-services-objects">Service definitions</a>
         <a class="manual-toc-sub-link" href="#governance-objects">Governance objects</a>
         <a class="manual-toc-sub-link" href="#repo-ownership">Repository ownership</a>
         <a class="manual-toc-sub-link" href="#modeling-technology-components">TechnologyComponents</a>
@@ -1225,14 +1225,14 @@
             them only through an explicit framework refresh or framework change. Architecture
             content belongs in the company workspace.
           </p>
-          <p>DRAFT object model — engineering objects, shared services objects, governance objects, and their core relationships:</p>
+          <p>DRAFT object model — engineering objects, service definitions, technology components, governance objects, and their core relationships:</p>
           <div class="diagram-block block-gap">
             <div class="diagram-header">
               <span>DRAFT object model</span>
               <span class="diagram-sub">UML · framework-generated</span>
             </div>
             <div class="diagram-body">
-              <img src="assets/draft-object-model.svg" alt="DRAFT object model UML class diagram showing engineering objects (ProductComponent, DataComponent, SoftwareDeploymentPattern), shared services objects (TechnologyComponent, Host, RuntimeService, DataStoreService, NetworkService, ReferenceArchitecture), and governance objects (Capability, RequirementGroup, Domain, DecisionRecord, DraftingSession, ObjectPatch) and their relationships">
+              <img src="assets/draft-object-model.svg" alt="DRAFT object model UML class diagram showing engineering objects (ProductComponent, DataComponent, SoftwareDeploymentPattern), service definitions (Host, RuntimeService, DataStoreService, NetworkService), technology components, and governance objects (Capability, RequirementGroup, Domain, ReferenceArchitecture, DecisionRecord, DraftingSession, ObjectPatch) and their relationships">
             </div>
           </div>
         </div>
@@ -1404,7 +1404,7 @@
               <span class="diagram-sub">UML · framework-generated</span>
             </div>
             <div class="diagram-body">
-              <img src="assets/draft-object-model.svg" alt="DRAFT object model UML class diagram showing engineering objects (ProductComponent, DataComponent, SoftwareDeploymentPattern), shared services objects (TechnologyComponent, Host, RuntimeService, DataStoreService, NetworkService, ReferenceArchitecture), and governance objects (Capability, RequirementGroup, Domain, DecisionRecord, DraftingSession, ObjectPatch) and their relationships">
+              <img src="assets/draft-object-model.svg" alt="DRAFT object model UML class diagram showing engineering objects (ProductComponent, DataComponent, SoftwareDeploymentPattern), service definitions (Host, RuntimeService, DataStoreService, NetworkService), technology components, and governance objects (Capability, RequirementGroup, Domain, ReferenceArchitecture, DecisionRecord, DraftingSession, ObjectPatch) and their relationships">
             </div>
           </div>
         </div>
@@ -1440,45 +1440,37 @@
         <div class="chapter" id="shared-services-objects">
           <div class="content-col">
             <div class="chapter-num">3a.3</div>
-            <h3>Shared services objects</h3>
+            <h3>Service definitions</h3>
           </div>
           <div class="content-col wide">
+            <p>A service definition (formerly shared service) describes a reusable service that products instantiate, such as a runtime, data store, network service or host. The default catalog folder remains <code>catalog/shared-services/</code>, and the owner role remains <code>shared-services</code>.</p>
             <div class="object-grid">
               <div class="manual-object-card">
-                <div class="manual-object-card-eyebrow">Shared Services Object</div>
-                <h5>TechnologyComponent</h5>
-                <p>A governed vendor product, operating system, compute platform, agent, appliance product, software package, or product/version building block.</p>
-              </div>
-              <div class="manual-object-card">
-                <div class="manual-object-card-eyebrow">Shared Services Object</div>
+                <div class="manual-object-card-eyebrow">Service Definition</div>
                 <h5>Host</h5>
                 <p>An operational platform that combines compute, operating system, and required host capabilities.</p>
               </div>
               <div class="manual-object-card">
-                <div class="manual-object-card-eyebrow">Shared Services Object</div>
+                <div class="manual-object-card-eyebrow">Service Definition</div>
                 <h5>RuntimeService</h5>
                 <p>Reusable runtime behavior such as web, app, cache, worker, messaging, or serverless runtime.</p>
               </div>
               <div class="manual-object-card">
-                <div class="manual-object-card-eyebrow">Shared Services Object</div>
+                <div class="manual-object-card-eyebrow">Service Definition</div>
                 <h5>DataStoreService</h5>
                 <p>Durable data behavior such as database, file, object, search, analytics, or storage.</p>
               </div>
               <div class="manual-object-card">
-                <div class="manual-object-card-eyebrow">Shared Services Object</div>
+                <div class="manual-object-card-eyebrow">Service Definition</div>
                 <h5>NetworkService</h5>
                 <p>Network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN, load balancing, ingress, WAF, firewalling, proxying, or traffic inspection.</p>
               </div>
-              <div class="manual-object-card">
-                <div class="manual-object-card-eyebrow">Shared Services Object</div>
-                <h5>ReferenceArchitecture</h5>
-                <p>A reusable deployment approach that SoftwareDeploymentPatterns may follow.</p>
-              </div>
             </div>
             <p class="content-col" style="font-size:0.875rem;color:var(--subtle);margin-top:1rem;">
-              TechnologyComponents are governed building blocks. They are deployed as ingredients
-              inside hosts and services, but they are not usually the service boundary you review
-              on their own.
+              TechnologyComponents are technology components, not service definitions. They stay in
+              <code>catalog/shared-services/technology-components/</code> and are deployed as ingredients
+              inside hosts and services. ReferenceArchitectures stay in
+              <code>catalog/governance/reference-architectures/</code>.
             </p>
           </div>
         </div>
@@ -1491,6 +1483,11 @@
           </div>
           <div class="content-col wide">
             <div class="object-grid">
+              <div class="manual-object-card">
+                <div class="manual-object-card-eyebrow">Governance Object</div>
+                <h5>ReferenceArchitecture</h5>
+                <p>A reusable deployment approach that SoftwareDeploymentPatterns may follow. It is not a service definition.</p>
+              </div>
               <div class="manual-object-card">
                 <div class="manual-object-card-eyebrow">Governance Object</div>
                 <h5>Capability</h5>
@@ -2094,7 +2091,7 @@ python framework/tools/generate_ai_index.py</code></pre>
           <p>The left nav has three entries, the same on every page:</p>
           <ul>
             <li><strong>Home</strong>: one tile per Business Pillar (with its pattern count) and the Critical, Warning and Info banners. Each banner opens the list of objects behind its count (<code>#view=alerts&amp;type=critical</code>, <code>warning</code> or <code>info</code>).</li>
-            <li><strong>Technology Standards</strong>: one tile per Domain object. A domain opens its capabilities and mapped Technology Components grouped by lifecycle, with the capability owner for change requests.</li>
+            <li><strong>Technology Standards</strong>: one tile per distinct capability domain label. A tile opens its capabilities and mapped Technology Components grouped by lifecycle, with the capability owner for change requests.</li>
             <li><strong>User Manual</strong>: this page, inside the same shell.</li>
           </ul>
           <p>

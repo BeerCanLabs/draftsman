@@ -25,7 +25,7 @@ FRAMEWORK_ENTRYPOINTS = [
     ("framework/docs/draftsman.md", "Draftsman role, intent routing, and authoring rules."),
     ("framework/docs/setup-mode.md", "Draftsman first-run setup mode and guided interview cadence."),
     ("framework/docs/engineering-onboarding.md", "Targeted onboarding tutorial for product engineering teams."),
-    ("framework/docs/shared-services-onboarding.md", "Targeted onboarding tutorial for platform/shared services teams."),
+    ("framework/docs/shared-services-onboarding.md", "Targeted onboarding tutorial for platform teams that author service definitions."),
     ("framework/docs/draft-admins-onboarding.md", "Targeted onboarding tutorial for workspace administrators."),
     ("framework/docs/company-vocabulary.md", "Optional company vocabulary lists, advisory/gated validation, and proposal flow."),
     ("framework/docs/overview.md", "Framework concepts and object family overview."),

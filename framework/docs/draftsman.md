@@ -41,7 +41,7 @@ The Draftsman works under one of two capability profiles, defined in the `drafts
 DRAFT establishes a clean line of demarcation across three content groups:
 
 1. **Product Content (Product Engineering)**: Housed inside individual product repositories (`.draft/sdp.yaml`) and registered centrally via `ProductRegistration` objects in `drafting-table`.
-2. **Shared Services & Infrastructure (Internal Providers)**: Housed centrally in `drafting-table` (`catalog/shared-services/`). Internal platform teams document hosts, runtimes, data stores, networks, and technology components here for product teams to consume.
+2. **Service Definitions & Infrastructure (Internal Providers)**: Housed centrally in `drafting-table` (`catalog/shared-services/`). Internal platform teams document service definitions (hosts, runtimes, data stores, networks) and technology components here for product teams to consume. The folder name `shared-services` is an alias for the service definitions category.
 3. **External Provider Hooks (Third-Party SaaS/PaaS)**: Governed under `.draft/providers/` and SaaS/PaaS delivery models.
 
 ## Repository And Workspace Mode
@@ -391,8 +391,8 @@ Always use this named lookup procedure when a requirement has
    decision authority for lifecycle choices.
 5. Read capability `implementations` from the workspace overlay first, then base.
 6. Prefer implementations with `lifecycleStatus: preferred`, then `existing-only`.
-7. Recommend the referenced TechnologyComponent, shared service, or named configuration.
-8. If no implementation exists, ask which TechnologyComponent or shared service should satisfy
+7. Recommend the referenced TechnologyComponent, service definition, or named configuration.
+8. If no implementation exists, ask which TechnologyComponent or service definition should satisfy
    the capability and note that the capability owner must approve the lifecycle
    entry.
 
@@ -416,7 +416,7 @@ For each active requirement:
 5. Ask one grounded question using those choices.
 6. Include "something else" only as an exception path, not as an approved
    standard.
-7. If the user selects "something else", identify or draft the TechnologyComponent or shared service and record that the capability owner must approve the lifecycle
+7. If the user selects "something else", identify or draft the TechnologyComponent or service definition and record that the capability owner must approve the lifecycle
    entry before it becomes acceptable use.
 
 Example wording:
@@ -428,12 +428,12 @@ Example wording:
 If no approved implementation exists, ask a bounded question that names the
 capability and owner. For example: "`DRAFT Host / authentication` requires an
 authentication capability, but no approved implementation is mapped yet. Which
-TechnologyComponent or shared service should satisfy it for this host, so the capability owner
+TechnologyComponent or service definition should satisfy it for this host, so the capability owner
 can review it?"
 
-Capability implementations must reference TechnologyComponents or shared services (RuntimeService, DataStoreService, NetworkService) only. Do not
+Capability implementations must reference TechnologyComponents or service definitions (RuntimeService, DataStoreService, NetworkService) only. Do not
 put a Host, ProductComponent, SoftwareDeploymentPattern, or running service in a capability
-lifecycle list. If a SaaS or managed platform is governed by lifecycle, it can be referenced directly as a shared service object (or modeled as a TechnologyComponent when composing a custom deployable object from it).
+lifecycle list. If a SaaS or managed platform is governed by lifecycle, it can be referenced directly as a service definition (or modeled as a TechnologyComponent when composing a custom deployable object from it).
 
 When modeling a dependency on a shared enterprise platform such as central
 logging, identity, monitoring, security monitoring, patching, or secrets
@@ -865,11 +865,21 @@ name to `aliases`.
 
 A NetworkService is the intrinsic object type for network and traffic-control
 behavior: routing, switching, segmentation, DNS, WAN transport, load balancing,
-ingress, WAF, firewalling, proxying, and traffic inspection. Do not select this
+ingress, WAF, firewalling, proxying, traffic inspection, and AI/LLM gateway
+routing. An AI gateway is a `network_service` whose `capabilities` list contains
+the AI Gateway capability (`01KTWS3D6T-5TAZ`). Optional `modelRouting` records
+which model providers or runtimes that gateway routes to. Do not select this
 type merely because the service is deployed at the edge or in a perimeter zone;
 placement and exposure are contextual requirement scopes expressed through SDP
 network zones, relationships, capabilities, RequirementGroups, and
 ReferenceArchitectures.
+
+`ai_gateway` is deprecated. Existing objects still load and validate with a
+deprecation warning. New AI gateways use `network_service` with the AI Gateway
+capability. Optional migration (`draft migrate --ai-gateway --dry-run` or
+`--write`) rewrites each `ai_gateway` file in place, keeps its uid, path, and
+file name, and adds the AI Gateway capability when it is absent. Migration does
+not generate `modelRouting`.
 
 `edge_gateway_service` is no longer a supported object type. Existing objects of
 that type require triage and migration to the intrinsic object type that matches
