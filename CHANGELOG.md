@@ -1,3 +1,26 @@
+## Unreleased
+
+### Compatibility Impact
+
+- Backward compatible. Hosts, product components, runtime services, data store services, and network services may omit the new optional fields. Existing catalogs keep loading and validating. No migration is required.
+
+### Added
+
+- Optional `host.computeType` (free-form string), `product_component.runtimeRequirement` (free-form string), and `complianceCerts` (list of strings) on `runtime_service`, `data_store_service`, and `network_service`.
+- `tests/test_requirement_fields.py` checks that every requirement field key is declared on the target schema, with named notes for `software_deployment_pattern.deploymentTargets` and legacy `ai_gateway.modelRouting`.
+
+### Changed
+
+- Requirement keys are unchanged. Compute-type and runtime-requirement can still be satisfied by a decision record. Empty `complianceCerts` lists still satisfy the SaaS and appliance compliance requirements.
+
+### Fixed
+
+- Host compute-type, product-component runtime-requirement, and SaaS/appliance compliance-certification requirements now name fields the schemas declare, so authors are not asked for answers the schema contract omitted.
+
+### Migration Notes
+
+- No catalog change is required. After refreshing the framework, authors may record `computeType`, `runtimeRequirement`, and `complianceCerts` on the matching objects. Existing objects without those fields continue to validate.
+
 ## 1.28.1 - 2026-12-28
 
 ### Compatibility Impact
