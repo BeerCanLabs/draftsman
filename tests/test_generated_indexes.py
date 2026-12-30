@@ -39,7 +39,7 @@ class GeneratedIndexTests(unittest.TestCase):
         indexes = build_catalog_indexes(registry)
 
         domains = indexes["domainCapability"]["domains"]
-        security_domain = next(domain for domain in domains if domain["id"] == "dom-1")
+        security_domain = next(domain for domain in domains if domain["name"] == "Security")
         self.assertEqual([capability["id"] for capability in security_domain["capabilities"]], ["cap-1"])
         self.assertEqual(security_domain["capabilities"][0]["implementations"][0]["ref"], "tech-1")
 
@@ -99,7 +99,7 @@ class GeneratedIndexTests(unittest.TestCase):
 
         self.assertIn("indexes", payload)
         self.assertIn("domainCapability", payload["indexes"])
-        self.assertEqual(payload["indexes"]["domainCapability"]["source"], "capability.domain")
+        self.assertEqual(payload["indexes"]["domainCapability"]["source"], "capability.domainLabel")
 
     def test_browser_payload_derives_owner_contact_from_team_vocabulary(self) -> None:
         registry = {

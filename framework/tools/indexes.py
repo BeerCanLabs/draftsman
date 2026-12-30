@@ -1,10 +1,20 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from typing import Any
 
+TOOLS_ROOT = Path(__file__).resolve().parent
+if str(TOOLS_ROOT) not in sys.path:
+    sys.path.insert(0, str(TOOLS_ROOT))
 
-UNASSIGNED_DOMAIN_ID = "domain.unassigned"
+from domain_layout import (  # noqa: E402
+    UNASSIGNED_DOMAIN_ID,
+    domain_label_of,
+    resolved_domain_name,
+    tile_id_for_name,
+)
 
 
 def object_id(obj: dict[str, Any]) -> str:
@@ -34,38 +44,45 @@ def implementation_sort_key(implementation: dict[str, Any], registry: dict[str, 
     )
 
 
+def _tile_icon_for_capabilities(
+    capabilities: list[dict[str, Any]],
+    registry: dict[str, dict[str, Any]],
+) -> str:
+    labelled = []
+    legacy_only = []
+    for capability in capabilities:
+        uid = object_id(capability)
+        label = domain_label_of(capability)
+        if label and label.get("icon"):
+            labelled.append((uid, str(label["icon"])))
+        elif not label and str(capability.get("domain") or "").strip():
+            domain = registry.get(str(capability.get("domain")).strip()) or {}
+            icon = domain.get("icon")
+            if isinstance(icon, str) and icon.strip():
+                legacy_only.append((uid, icon.strip()))
+    if labelled:
+        labelled.sort(key=lambda item: item[0])
+        return labelled[0][1]
+    if legacy_only:
+        legacy_only.sort(key=lambda item: item[0])
+        return legacy_only[0][1]
+    return ""
+
+
 def build_domain_capability_index(registry: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Build canonical domain -> capability -> implementation mappings.
+    """Build canonical domain-label -> capability -> implementation mappings.
 
-    The source of record is capability.domain plus capability.implementations. This
-    intentionally does not read domain.capabilities so the index stays aligned
-    with the owner-authored capability object.
+    The source of record is capability.domainLabel, then the legacy domain
+    object's name. Tiles group by exact trimmed name. This intentionally does
+    not read domain.capabilities.
     """
-    domain_entries: dict[str, dict[str, Any]] = {}
-
-    for domain in sorted_objects(registry, "domain"):
-        domain_uid = object_id(domain)
-        domain_entries[domain_uid] = {
-            "id": domain_uid,
-            "uid": domain_uid,
-            "name": object_name(domain, domain_uid),
-            "description": domain.get("description", ""),
-            "capabilities": [],
-        }
-
-    capabilities_by_domain: dict[str, list[dict[str, Any]]] = {}
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    raw_caps: dict[str, list[dict[str, Any]]] = {}
     for capability in sorted_objects(registry, "capability"):
         capability_uid = object_id(capability)
-        domain_uid = str(capability.get("domain") or UNASSIGNED_DOMAIN_ID).strip() or UNASSIGNED_DOMAIN_ID
-        if domain_uid not in domain_entries:
-            domain = registry.get(domain_uid, {})
-            domain_entries[domain_uid] = {
-                "id": domain_uid,
-                "uid": domain_uid,
-                "name": object_name(domain, domain_uid if domain_uid != UNASSIGNED_DOMAIN_ID else "Unassigned Domain"),
-                "description": domain.get("description", ""),
-                "capabilities": [],
-            }
+        name = resolved_domain_name(capability, registry)
+        tile_name = name if name else "Unassigned"
+        tile_id = tile_id_for_name(tile_name) if name else UNASSIGNED_DOMAIN_ID
         raw_implementations = capability.get("implementations")
         implementations = raw_implementations if isinstance(raw_implementations, list) else []
         implementation_entries = [
@@ -80,7 +97,7 @@ def build_domain_capability_index(registry: dict[str, dict[str, Any]]) -> dict[s
                 key=lambda item: implementation_sort_key(item, registry),
             )
         ]
-        capabilities_by_domain.setdefault(domain_uid, []).append(
+        grouped.setdefault(tile_id, []).append(
             {
                 "id": capability_uid,
                 "uid": capability_uid,
@@ -91,20 +108,47 @@ def build_domain_capability_index(registry: dict[str, dict[str, Any]]) -> dict[s
                 "implementations": implementation_entries,
             }
         )
+        raw_caps.setdefault(tile_id, []).append(capability)
 
-    for domain_uid, capabilities in capabilities_by_domain.items():
-        domain_entries[domain_uid]["capabilities"] = sorted(
-            capabilities,
-            key=lambda capability: (str(capability.get("name") or "").lower(), str(capability.get("id") or "")),
+    domain_entries: list[dict[str, Any]] = []
+    names_by_id: dict[str, str] = {}
+    for capability in registry.values():
+        if capability.get("type") != "capability":
+            continue
+        name = resolved_domain_name(capability, registry)
+        if name:
+            names_by_id[tile_id_for_name(name)] = name
+        else:
+            names_by_id[UNASSIGNED_DOMAIN_ID] = "Unassigned"
+
+    for tile_id, capabilities in grouped.items():
+        if tile_id == UNASSIGNED_DOMAIN_ID and not capabilities:
+            continue
+        domain_entries.append(
+            {
+                "id": tile_id,
+                "uid": tile_id,
+                "name": names_by_id.get(tile_id, tile_id),
+                "description": "",
+                "icon": _tile_icon_for_capabilities(raw_caps.get(tile_id, []), registry),
+                "capabilities": sorted(
+                    capabilities,
+                    key=lambda capability: (str(capability.get("name") or "").lower(), str(capability.get("id") or "")),
+                ),
+            }
         )
 
     domains = sorted(
-        domain_entries.values(),
-        key=lambda domain: (str(domain.get("name") or "").lower(), str(domain.get("id") or "")),
+        domain_entries,
+        key=lambda domain: (
+            1 if domain.get("id") == UNASSIGNED_DOMAIN_ID else 0,
+            str(domain.get("name") or "").lower(),
+            str(domain.get("name") or ""),
+        ),
     )
     return {
         "version": 1,
-        "source": "capability.domain",
+        "source": "capability.domainLabel",
         "domains": domains,
     }
 
@@ -144,7 +188,7 @@ def build_requirement_implementation_index(registry: dict[str, dict[str, Any]]) 
 # Fields an index consumer needs to find an object and say what it is. The whole object would be
 # several times larger -- a real catalog runs to thousands of entries -- and an index is meant to
 # be small enough for an agent to load, so this is a projection rather than a dump.
-OBJECT_INDEX_FIELDS = ("uid", "name", "type", "catalogStatus", "description", "domain", "source", "target", "label", "technology", "direction")
+OBJECT_INDEX_FIELDS = ("uid", "name", "type", "catalogStatus", "description", "domain", "domainLabel", "source", "target", "label", "technology", "direction")
 
 
 def build_object_index(registry: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
