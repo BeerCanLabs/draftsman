@@ -334,9 +334,9 @@ cp .draft/framework/templates/workspace/CODEOWNERS.tmpl .github/CODEOWNERS
 Edit `.github/CODEOWNERS`:
 - Replace `YOUR-ORG` with your GitHub organization slug.
 - Set the team handle for `draft-admins` (the team that governs the workspace).
-- Set the team handle for `shared-services` (the team that owns the shared
-  technology catalog — runtime services, hosts, technology components,
-  NetworkServices, data store services).
+- Set the team handle for `shared-services` (the team that owns service
+  definitions and technology components — runtime services, hosts, technology
+  components, NetworkServices, data store services).
 - Add one line per engineering team for their catalog path:
   `catalog/engineering/[team-slug]/   @YOUR-ORG/[github-team-slug]`
 

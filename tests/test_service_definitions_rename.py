@@ -217,6 +217,10 @@ class DisplayNameTests(unittest.TestCase):
         manual = (REPO_ROOT / "framework" / "docs" / "user-manual.md").read_text(encoding="utf-8")
         governance = manual.split("#### 3a.4 Governance objects", 1)[1].split("#### 3a.5", 1)[0]
         self.assertNotIn("TechnologyComponent", governance)
+        proposal = (REPO_ROOT / "framework" / "docs" / "proposals" / "sdp-return-path.md").read_text(encoding="utf-8")
+        self.assertNotIn("Shared-service", proposal)
+        self.assertNotIn("shared-service", proposal)
+        self.assertIn("Service-definition updates", proposal)
 
 
 class AliasValidationTests(WorkspaceMixin, unittest.TestCase):
