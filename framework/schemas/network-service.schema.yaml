@@ -30,6 +30,7 @@ optionalFields:
 - networkTopology
 - protocols
 - authenticationModel
+- complianceCerts
 - patchingOwner
 - vendorGovernance
 - provisioningModel
@@ -101,6 +102,7 @@ fieldTypes:
   protocols: list
   notes: dict
   configurations: list
+  complianceCerts: list
 collectionSchemas:
   listeners: listener
   internalComponents: internalComponent
@@ -235,6 +237,7 @@ fieldDescriptions:
   catalogStatus: Use stub, incomplete, or complete to describe catalog maturity, not company adoption disposition.
   lifecycleStatus: Use candidate, preferred, existing-only, deprecated, or retired for this network service.
   aliases: List prior or alternate human-readable names that should resolve to this object.
+  complianceCerts: Optional list of compliance certifications the vendor or appliance carries, such as SOC2 Type II or ISO27001. An empty list is valid and satisfies the SaaS and appliance compliance requirements.
 aiHint: >
   A NetworkService is a service definition (formerly shared service) for intrinsic network or traffic-control behavior: routing, switching,
   segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, and traffic

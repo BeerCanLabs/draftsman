@@ -10,13 +10,14 @@ requiredFields:
 - description
 - catalogStatus
 - definitionOwner
-- domain
 - implementations
 optionalFields:
 - aliases
 - version
 - tags
 - owner
+- domain
+- domainLabel
 enumFields:
   catalogStatus:
   - stub
@@ -28,8 +29,23 @@ fieldTypes:
   owner: dict
   tags: list
   implementations: list
+  domain: str
+  domainLabel: dict
 collectionSchemas:
   implementations: implementation
+dictSubSchemas:
+  domainLabel: domainLabel
+domainLabel:
+  requiredFields:
+  - name
+  optionalFields:
+  - icon
+  fieldTypes:
+    name: str
+    icon: str
+  fieldDescriptions:
+    name: Required non-empty domain name shown as the Technology Standards tile.
+    icon: Optional free-form icon. An image path (.svg, .png, .jpg, .jpeg, .gif, .webp) or a pictogram key (analytics, compute, data, identity, integration, network, observability, security, delivery, ai, testing, generic).
 fieldDescriptions:
   schemaVersion: Use the schema version string supported by this framework release, normally "1.0".
   type: Use capability.
@@ -38,7 +54,8 @@ fieldDescriptions:
   catalogStatus: Use catalog maturity for the capability definition itself.
   definitionOwner: Identify the framework, provider, or company team accountable for maintaining the capability definition and vocabulary.
   owner: Identify the company team accountable for lifecycle decisions on this capability; required in the effective workspace when implementations are assigned.
-  domain: Reference the owning domain object UID.
+  domain: Deprecated. Optional UID of a legacy domain object. Prefer domainLabel. Existing values still load with a deprecation warning.
+  domainLabel: Domain of this capability as a label. name is required; icon is optional. When both domainLabel and a legacy domain object exist and disagree, domainLabel wins.
   implementations: List company-approved TechnologyComponent or service definition implementations; framework base files must leave this empty because the framework does not make company adoption decisions.
   uid: Use the generated opaque UID for object identity. Do not edit it for display-name, product-name, or taxonomy changes.
   aliases: List prior or alternate human-readable names that should resolve to this object.

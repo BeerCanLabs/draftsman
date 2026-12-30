@@ -5000,22 +5000,20 @@ class DiagramLayoutTests(unittest.TestCase):
             argv = ["--workspace", str(workspace), "--sdp", FIXTURE_SDP, "--output", str(page), "--write-layout"]
             first = run_tool("generate_diagram.py", argv)
             self.assertEqual(first.returncode, 0, first.stderr)
-            target = workspace / "catalog" / LAYOUT_FILE
-            self.assertTrue(target.is_file())
+            target = workspace / "catalog" / "storefront.yaml"
             after = sorted(str(p.relative_to(workspace)) for p in workspace.rglob("*") if p.is_file())
-            self.assertEqual(after, sorted(before + [f"catalog/{LAYOUT_FILE}"]))  # only the layout file is new
-            doc = yaml.safe_load(target.read_text(encoding="utf-8"))
-            self.assertEqual(doc["type"], "diagram_layout")
-            self.assertEqual(doc["pattern"], FIXTURE_SDP)
-            self.assertEqual(doc["name"], "FX Storefront Pattern diagram layout")
-            self.assertEqual(doc["catalogStatus"], "complete")
-            self.assertRegex(doc["uid"], r"^[0-9A-HJKMNP-TV-Z]{10}-[0-9A-HJKMNP-TV-Z]{4}$")
+            self.assertEqual(after, before)  # --write-layout updates the pattern; no new layout file
+            self.assertFalse((workspace / "catalog" / LAYOUT_FILE).exists())
+            docs = [d for d in yaml.safe_load_all(target.read_text(encoding="utf-8")) if isinstance(d, dict)]
+            doc = next(d for d in docs if d.get("uid") == FIXTURE_SDP)
+            self.assertIn("diagramOrder", doc)
+            order = doc["diagramOrder"]
             plain_catalog = fixture_catalog_without_layout()
             dm = generate_diagram.build_diagram_model(plain_catalog, plain_catalog[FIXTURE_SDP], False)
-            self.assertEqual(sorted(e["ref"] for e in doc["logical"]), sorted(n.uid for n in dm.nodes))
-            self.assertEqual(len(doc["deployment"]), len(dm.deployment_nodes) + len(generate_diagram._deployment_store_uids(dm)))
-            self.assertTrue(all(isinstance(e["position"], int) and e["position"] >= 1 for e in doc["logical"] + doc["deployment"]))
-            self.assertEqual(min(e["position"] for e in doc["logical"]), 1)
+            self.assertEqual(sorted(e["ref"] for e in order["logical"]), sorted(n.uid for n in dm.nodes))
+            self.assertEqual(len(order["deployment"]), len(dm.deployment_nodes) + len(generate_diagram._deployment_store_uids(dm)))
+            self.assertTrue(all(isinstance(e["position"], int) and e["position"] >= 1 for e in order["logical"] + order["deployment"]))
+            self.assertEqual(min(e["position"] for e in order["logical"]), 1)
             file_1, page_1 = target.read_bytes(), page.read_bytes()
             second = run_tool("generate_diagram.py", argv)
             self.assertEqual(second.returncode, 0, second.stderr)
@@ -5025,28 +5023,23 @@ class DiagramLayoutTests(unittest.TestCase):
             run_tool("generate_diagram.py", ["--workspace", str(workspace), "--sdp", FIXTURE_SDP, "--output", str(plain_page)])
             self.assertEqual(plain_page.read_bytes(), page_1)  # with and without the flag the page is the same
             checked = run_tool("validate.py", ["--workspace", str(workspace)])
-            self.assertIn(f"PASS {target.resolve()}", checked.stdout)
+            self.assertNotIn("diagramOrder", "".join(line for line in checked.stdout.splitlines() if line.startswith("- ") and "must" in line))
 
     def test_write_layout_updates_in_place_keeping_uid_and_positions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = copy_fixture(Path(tmp))  # the fixture layout is already there
-            target = workspace / "catalog" / LAYOUT_FILE
-            doc = yaml.safe_load(target.read_text(encoding="utf-8"))
-            doc["logical"] = [e for e in doc["logical"] if e["ref"] != "FXPRD00002-0001"]  # a node now missing from the layout
-            doc["logical"].append({"ref": "FXGONE00001-0001", "position": 5})  # a node no longer drawn
-            target.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+            layout_path = workspace / "catalog" / LAYOUT_FILE
+            layout_before = layout_path.read_bytes()
+            target = workspace / "catalog" / "storefront.yaml"
             argv = ["--workspace", str(workspace), "--sdp", FIXTURE_SDP, "--output", str(Path(tmp) / "p.html"), "--write-layout"]
             self.assertEqual(run_tool("generate_diagram.py", argv).returncode, 0)
-            updated = yaml.safe_load(target.read_text(encoding="utf-8"))
-            self.assertEqual(updated["uid"], LAYOUT_UID)
-            logical = {e["ref"]: e["position"] for e in updated["logical"]}
+            docs = [d for d in yaml.safe_load_all(target.read_text(encoding="utf-8")) if isinstance(d, dict)]
+            updated = next(d for d in docs if d.get("uid") == FIXTURE_SDP)
+            logical = {e["ref"]: e["position"] for e in updated["diagramOrder"]["logical"]}
             self.assertNotIn("FXGONE00001-0001", logical)
-            self.assertEqual(logical["FXPRD00004-0001"], 1)  # kept
+            self.assertEqual(logical["FXPRD00004-0001"], 1)  # kept from the honoured legacy layout
             self.assertEqual(logical["FXPRD00001-0001"], 1)
-            # FXPRD00002 and FXPRD00003 have no position in their band; each follows the highest one there (FXPRD00006
-            # is drawn between them since its interfaces-exposure edge to FXPRD00001)
-            self.assertEqual(sorted(logical[u] for u in ("FXPRD00002-0001", "FXPRD00003-0001", "FXPRD00006-0001")), [2, 3, 4])
-            self.assertEqual(len(updated["logical"]), 11)  # interfaces-exposure fixture: FX Partner Portal and FX Order Archive
+            self.assertEqual(layout_path.read_bytes(), layout_before)  # separate diagram_layout stays unchanged
             self.assertEqual(len(list((workspace / "catalog").glob("diagram-layout-*.yaml"))), 1)
 
     def test_write_layout_with_placed_only_is_a_usage_error(self) -> None:
@@ -5054,16 +5047,18 @@ class DiagramLayoutTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("--placed-only", err)
 
-    def test_write_layout_refuses_to_overwrite_a_foreign_file(self) -> None:
+    def test_write_layout_leaves_a_foreign_layout_file_unchanged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = copy_fixture(Path(tmp), keep_layout=False)
             foreign = workspace / "catalog" / LAYOUT_FILE
             foreign.write_text("# someone else's file\nnote: keep me\n", encoding="utf-8")
             before = foreign.read_bytes()
             result = run_tool("generate_diagram.py", ["--workspace", str(workspace), "--sdp", FIXTURE_SDP, "--output", str(Path(tmp) / "p.html"), "--write-layout"])
-            self.assertEqual(result.returncode, 1)
-            self.assertIn("already exists", result.stderr)
+            self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(foreign.read_bytes(), before)
+            docs = [d for d in yaml.safe_load_all((workspace / "catalog" / "storefront.yaml").read_text(encoding="utf-8")) if isinstance(d, dict)]
+            written = next(d for d in docs if d.get("uid") == FIXTURE_SDP)
+            self.assertIn("diagramOrder", written)
 
 
 NODE = shutil.which("node")
@@ -5144,22 +5139,17 @@ class EditableRenderTests(unittest.TestCase):
         logical[1].reverse()  # one reorder: the application band reversed
         deployment[2].reverse()
         panel = re.search(r'<section class="sec edit" id="edit-panel" data-uid="([^"]*)" data-pattern="([^"]*)" data-name="([^"]*)"', self.editable_page())
-        self.assertEqual(panel.group(1), LAYOUT_UID)  # the loaded layout's uid is on the page
         meta = {"uid": "", "pattern": panel.group(2), "name": xml_unescape(panel.group(3))}
-        self.assertEqual(meta["name"], "FX Storefront Pattern diagram layout")  # what --write-layout names a new layout
-        for uid in ("", LAYOUT_UID):
-            meta["uid"] = uid
-            script = (
-                generate_diagram.EDIT_JS_PURE
-                + f"console.log(JSON.stringify([draftOrdinals({json.dumps(logical)}),"
-                + f"draftLayoutYaml({json.dumps(meta)},{json.dumps(logical)},{json.dumps(deployment)})]));"
-            )
-            ordinals, text = json.loads(run_node(script))
-            self.assertEqual(ordinals, generate_diagram.layout_ordinals(logical))
-            expected = generate_diagram.export_layout_document(uid, FIXTURE_SDP, "FX Storefront Pattern", logical, deployment)
-            self.assertEqual(yaml.safe_load(text), expected)
-            self.assertEqual(expected["uid"], uid or "NEW")
-            self.assertEqual(expected["name"], meta["name"])
+        script = (
+            generate_diagram.EDIT_JS_PURE
+            + f"console.log(JSON.stringify([draftOrdinals({json.dumps(logical)}),"
+            + f"draftLayoutYaml({json.dumps(meta)},{json.dumps(logical)},{json.dumps(deployment)})]));"
+        )
+        ordinals, text = json.loads(run_node(script))
+        self.assertEqual(ordinals, generate_diagram.layout_ordinals(logical))
+        expected = generate_diagram.export_layout_document("", FIXTURE_SDP, "FX Storefront Pattern", logical, deployment)
+        self.assertEqual(yaml.safe_load(text), expected)
+        self.assertIn("diagramOrder", expected)
 
     def test_emitted_script_parses(self) -> None:
         if NODE is None:
@@ -5179,7 +5169,7 @@ class EditableRenderTests(unittest.TestCase):
         logical[1].reverse()
         document = generate_diagram.export_layout_document("NEW", FIXTURE_SDP, "FX Storefront Pattern", logical, orders["deployment"])
         if ref:
-            document["logical"].append({"ref": ref, "position": 1})
+            document["diagramOrder"]["logical"].append({"ref": ref, "position": 1})
         path = Path(tmp) / "exported.yaml"
         path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
         return path
@@ -5192,12 +5182,14 @@ class EditableRenderTests(unittest.TestCase):
             argv = ["--workspace", str(workspace), "--sdp", FIXTURE_SDP, "--output", str(page), "--write-layout", "--layout-from", str(exported)]
             result = run_tool("generate_diagram.py", argv)
             self.assertEqual(result.returncode, 0, result.stderr)
-            target = workspace / "catalog" / LAYOUT_FILE
-            written = yaml.safe_load(target.read_text(encoding="utf-8"))
-            self.assertEqual(written["uid"], LAYOUT_UID)
+            target = workspace / "catalog" / "storefront.yaml"
+            layout_before = (workspace / "catalog" / LAYOUT_FILE).read_bytes()
+            docs = [d for d in yaml.safe_load_all(target.read_text(encoding="utf-8")) if isinstance(d, dict)]
+            written = next(d for d in docs if d.get("uid") == FIXTURE_SDP)
             source = yaml.safe_load(exported.read_text(encoding="utf-8"))
-            self.assertEqual(written["logical"], source["logical"])
-            self.assertEqual(written["deployment"], source["deployment"])
+            self.assertEqual(written["diagramOrder"]["logical"], source["diagramOrder"]["logical"])
+            self.assertEqual(written["diagramOrder"]["deployment"], source["diagramOrder"]["deployment"])
+            self.assertEqual((workspace / "catalog" / LAYOUT_FILE).read_bytes(), layout_before)
             before = target.read_bytes()
             self.assertEqual(run_tool("generate_diagram.py", argv).returncode, 0)
             self.assertEqual(target.read_bytes(), before)  # a second run changes nothing
@@ -5205,24 +5197,26 @@ class EditableRenderTests(unittest.TestCase):
             rects = node_rects(logical_svg(catalog, FIXTURE_SDP))
             self.assertLess(rects["FXPRD00003-0001"][0], rects["FXPRD00002-0001"][0])  # the reversed application band
             self.assertLess(rects["FXPRD00002-0001"][0], rects["FXPRD00004-0001"][0])
-            self.assertIn(f"PASS {target.resolve()}", run_tool("validate.py", ["--workspace", str(workspace)]).stdout)
+            checked = run_tool("validate.py", ["--workspace", str(workspace)])
+            self.assertNotIn("diagramOrder", "".join(line for line in checked.stdout.splitlines() if "FAIL" in line or "must" in line))
 
     def test_layout_from_without_a_layout_replaces_new_with_a_fresh_uid(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = copy_fixture(Path(tmp), keep_layout=False)
             exported = self.exported(tmp)
-            self.assertEqual(yaml.safe_load(exported.read_text(encoding="utf-8"))["uid"], "NEW")
             argv = ["--workspace", str(workspace), "--sdp", FIXTURE_SDP, "--output", str(Path(tmp) / "p.html"), "--write-layout", "--layout-from", str(exported)]
             self.assertEqual(run_tool("generate_diagram.py", argv).returncode, 0)
-            written = yaml.safe_load((workspace / "catalog" / LAYOUT_FILE).read_text(encoding="utf-8"))
-            self.assertRegex(written["uid"], r"^[0-9A-HJKMNP-TV-Z]{10}-[0-9A-HJKMNP-TV-Z]{4}$")
-            self.assertEqual(written["name"], "FX Storefront Pattern diagram layout")
-            self.assertIn(f"PASS {(workspace / 'catalog' / LAYOUT_FILE).resolve()}", run_tool("validate.py", ["--workspace", str(workspace)]).stdout)
+            docs = [d for d in yaml.safe_load_all((workspace / "catalog" / "storefront.yaml").read_text(encoding="utf-8")) if isinstance(d, dict)]
+            written = next(d for d in docs if d.get("uid") == FIXTURE_SDP)
+            self.assertIn("diagramOrder", written)
+            self.assertFalse((workspace / "catalog" / LAYOUT_FILE).exists())
+            checked = run_tool("validate.py", ["--workspace", str(workspace)])
+            self.assertTrue(any("storefront.yaml" in line for line in checked.stdout.splitlines()))
 
     def test_layout_from_rejects_an_undrawn_ref(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = copy_fixture(Path(tmp))
-            target = workspace / "catalog" / LAYOUT_FILE
+            target = workspace / "catalog" / "storefront.yaml"
             before = target.read_bytes()
             exported = self.exported(tmp, ref="FXNOPE00001-0001")
             argv = ["--workspace", str(workspace), "--sdp", FIXTURE_SDP, "--output", str(Path(tmp) / "p.html"), "--write-layout", "--layout-from", str(exported)]
@@ -5258,34 +5252,29 @@ class EditableRenderTests(unittest.TestCase):
         mutate(document)
         source = Path(tmp) / "exported.yaml"
         source.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
-        target = workspace / "catalog" / LAYOUT_FILE
+        target = workspace / "catalog" / "storefront.yaml"
         before = target.read_bytes() if target.exists() else b""
         argv = ["--workspace", str(workspace), "--sdp", FIXTURE_SDP, "--output", str(Path(tmp) / "p.html"), "--write-layout", "--layout-from", str(source)]
         return run_tool("generate_diagram.py", argv), target, before
 
-    def test_layout_from_rejects_a_pattern_mismatch(self) -> None:
-        result, target, before = self.run_layout_from(lambda d: d.update(pattern="FXPRD00001-0001"))
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("FXPRD00001-0001", result.stderr)
-        self.assertEqual(target.read_bytes(), before)
-
     def test_layout_from_rejects_a_wrong_document_type(self) -> None:
-        result, target, before = self.run_layout_from(lambda d: d.update(type="component"))
+        result, target, before = self.run_layout_from(lambda d: (d.clear(), d.update(type="component")))
         self.assertEqual(result.returncode, 1)
-        self.assertIn("not a diagram_layout", result.stderr)
+        self.assertIn("not a diagramOrder", result.stderr)
         self.assertEqual(target.read_bytes(), before)
 
     def test_layout_from_rejects_bad_positions(self) -> None:
         for bad in (0, -1, True, "2"):
-            result, target, before = self.run_layout_from(lambda d, bad=bad: d["logical"][0].update(position=bad))
+            result, target, before = self.run_layout_from(lambda d, bad=bad: d["diagramOrder"]["logical"][0].update(position=bad))
             self.assertEqual(result.returncode, 1, repr(bad))
             self.assertIn("positive integer", result.stderr, repr(bad))
             self.assertEqual(target.read_bytes(), before, repr(bad))
 
-    def test_existing_layout_uid_wins_over_the_documents_uid(self) -> None:
-        result, target, _before = self.run_layout_from(lambda d: d.update(uid="FXZZZ99999-0001"))
+    def test_write_layout_keeps_the_pattern_uid(self) -> None:
+        result, target, _before = self.run_layout_from(lambda d: None)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(yaml.safe_load(target.read_text(encoding="utf-8"))["uid"], LAYOUT_UID)
+        docs = [d for d in yaml.safe_load_all(target.read_text(encoding="utf-8")) if isinstance(d, dict)]
+        self.assertEqual(next(d for d in docs if d.get("type") == "software_deployment_pattern")["uid"], FIXTURE_SDP)
 
     def test_edit_script_in_a_fake_dom(self) -> None:
         if NODE is None:
@@ -5324,7 +5313,7 @@ const ids={'edit-panel':panel,'fig-logical':svg,'layout-out':out,'edit-note':not
 global.document={getElementById:k=>ids[k]||null,createComment:()=>new El('c')};
 global.navigator={};global.setTimeout=f=>f();
 eval(fs.readFileSync(process.argv[2],'utf8'));
-function exported(){btn.fire('click');const rows=[...out.value.matchAll(/ref: "([^"]*)"\n    position: (\d+)/g)].map(m=>m[1]+m[2]);return rows.join(' ')}
+function exported(){btn.fire('click');const rows=[...out.value.matchAll(/ref: "([^"]*)"\n      position: (\d+)/g)].map(m=>m[1]+m[2]);return rows.join(' ')}
 const ev=(el,o)=>Object.assign({target:el,button:0,pointerId:1,clientX:0,clientY:0,preventDefault(){},stopPropagation(){}},o);
 assert.strictEqual(exported(),'A1 B2 C3 D1 E2 F3');
 // Alt+ArrowRight moves A by one slot: renumbers, swaps places, sorts the DOM

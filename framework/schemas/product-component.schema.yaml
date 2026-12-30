@@ -18,6 +18,7 @@ optionalFields:
 - tags
 - runsOn
 - language
+- runtimeRequirement
 - interfaces
 - networkBindings
 - environmentConfiguration
@@ -47,6 +48,7 @@ fieldTypes:
   aliases: list
   owner: dict
   runsOn: str
+  runtimeRequirement: str
   tags: list
   interfaces: list
   networkBindings: list
@@ -237,6 +239,7 @@ fieldDescriptions:
     the SDP placement.
   classification: Choose the one classification that best describes this component's role.
   language: Record the primary programming language or platform (e.g., TypeScript, Python, Java, Go, .NET).
+  runtimeRequirement: Optional free-form runtime or platform version requirement, such as Node 20, Python 3.12, Java 17, .NET 8, or Go 1.22. Empty or whitespace-only values do not satisfy the runtime-requirement; a decision record can still satisfy it.
   interfaces: "List the APIs, events, or protocol surfaces this component exposes, when defined by the component itself. This is the legacy surface: it stays valid and relationships that name the deprecated, optional targetInterface keep working (used only when no targetListener is set). New calls name the exact listener object through targetListener."
   networkBindings: List ports this component opens as defined by its own configuration, not by the runtime infrastructure.
   environmentConfiguration: List environment variables or configuration keys this component requires at runtime.

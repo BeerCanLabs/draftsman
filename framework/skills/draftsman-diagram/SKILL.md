@@ -64,16 +64,16 @@ When a diagram looks wrong, the fix is a catalog change, then a pull request, ne
 
 ## Recording a box order
 
-People can reorder boxes within their band or zone lane; the order is a `diagram_layout` object beside the pattern file (schema `framework/schemas/diagram-layout.schema.yaml`), and every render honours it. Tiers and zones stay catalog facts.
+People can reorder boxes within their band or zone lane; the order is `diagramOrder` on the `software_deployment_pattern`, and every render honours it. A legacy `diagram_layout` still loads; when both exist, `diagramOrder` wins. Tiers and zones stay catalog facts.
 
 1. Render the editable local page (never published, never used by workflows):
    `python3 framework/tools/generate_diagram.py --sdp "<name, alias or uid>" --editable --output FILE`
 2. Drag boxes, or focus one and press Alt with an arrow key, within its own band, zone lane or data store container (store containers are fixed; only the data components inside them move); ordinals renumber per container. Reloading discards changes.
-3. Choose `Export layout` and save the YAML it shows to a file. Its `uid` is `NEW` when no layout existed.
-4. Write it: `python3 framework/tools/generate_diagram.py --sdp "<uid>" --write-layout --layout-from FILE --output /tmp/layout-check.html` (the command also renders a page, so send it to a temp path). `--layout-from` requires `--write-layout`. An existing uid is kept, a new layout gets a fresh uid, and every `ref` must be a drawn node.
+3. Choose `Export layout` and save the YAML it shows to a file. The document holds `diagramOrder`.
+4. Write it: `python3 framework/tools/generate_diagram.py --sdp "<uid>" --write-layout --layout-from FILE --output /tmp/layout-check.html` (the command also renders a page, so send it to a temp path). `--layout-from` requires `--write-layout`. Every `ref` must be a drawn node. A legacy `diagram_layout` document is still accepted.
 5. Run `python3 framework/tools/validate.py`, then open the pull request. The published page picks the order up on the next browser build.
 
-`--write-layout` without `--layout-from` writes the layout from the current drawn order. It cannot combine with `--placed-only`. An update rewrites the layout file and drops hand-written comments. More than one layout for a pattern warns, and the lowest uid wins.
+`--write-layout` without `--layout-from` writes `diagramOrder` onto the pattern from the current drawn order. It cannot combine with `--placed-only`. An update rewrites the pattern file and drops hand-written comments. A separate `diagram_layout` file is left unchanged.
 
 ## Standalone generator (unpublished drafts only)
 

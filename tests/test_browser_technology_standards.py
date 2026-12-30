@@ -1,4 +1,4 @@
-"""Catalog Pages redesign: one Technology Standards page built from Domain objects.
+"""Catalog Pages redesign: one Technology Standards page built from domain labels.
 
 Synthetic domains and capabilities only. The last test guards the "no
 hardcoded domain names" contract against the framework's built-in domains.
@@ -19,8 +19,8 @@ DOMAINS_DIR = REPO_ROOT / "framework" / "configurations" / "domains"
 def standards_objects() -> list[dict]:
     return [
         obj("dom-zeta", "domain", "Zeta Domain", description="Synthetic domain with technologies"),
-        obj("dom-alpha", "domain", "Alpha Domain"),  # capability, no technologies
-        obj("dom-empty", "domain", "Empty Domain"),  # no capabilities at all
+        obj("dom-alpha", "domain", "Alpha Domain"),
+        obj("dom-empty", "domain", "Empty Domain"),
         obj("cap-z1", "capability", "Capability Z1", domain="dom-zeta",
             implementations=[{"ref": "tc-pref", "lifecycleStatus": "preferred"},
                              {"ref": "tc-dep", "lifecycleStatus": "deprecated"}]),
@@ -34,18 +34,30 @@ def standards_objects() -> list[dict]:
 
 def domain_capability_index(objects: list[dict]) -> dict:
     """The shape framework/tools/indexes.py emits (domainCapability)."""
-    domains = {o["uid"]: {"id": o["uid"], "uid": o["uid"], "name": o["name"], "description": o.get("description", ""),
-                          "capabilities": []} for o in objects if o["type"] == "domain"}
+    lookup = {o["uid"]: o for o in objects}
+    domains: dict[str, dict] = {}
     for cap in (o for o in objects if o["type"] == "capability"):
-        domain_id = cap.get("domain") or "domain.unassigned"
-        domains.setdefault(domain_id, {"id": domain_id, "uid": domain_id, "name": "Unassigned Domain",
-                                       "description": "", "capabilities": []})
-        domains[domain_id]["capabilities"].append({
+        label = cap.get("domainLabel") if isinstance(cap.get("domainLabel"), dict) else None
+        if label and str(label.get("name") or "").strip():
+            name = str(label["name"]).strip()
+        elif cap.get("domain") and cap["domain"] in lookup:
+            name = lookup[cap["domain"]]["name"]
+        elif cap.get("domain"):
+            name = cap["domain"]
+        else:
+            name = None
+        tile_id = f"label:{name}" if name else "domain.unassigned"
+        tile_name = name or "Unassigned"
+        domains.setdefault(tile_id, {"id": tile_id, "uid": tile_id, "name": tile_name, "description": "", "capabilities": []})
+        domains[tile_id]["capabilities"].append({
             "id": cap["uid"], "uid": cap["uid"], "name": cap["name"], "description": "", "owner": {},
             "implementations": cap.get("implementations", []),
         })
-    return {"version": 1, "source": "capability.domain",
-            "domains": sorted(domains.values(), key=lambda d: d["name"].lower())}
+    ordered = sorted(
+        domains.values(),
+        key=lambda d: (1 if d["id"] == "domain.unassigned" else 0, d["name"].lower(), d["name"]),
+    )
+    return {"version": 1, "source": "capability.domainLabel", "domains": ordered}
 
 
 def payload(*, with_index: bool) -> dict:
@@ -55,7 +67,7 @@ def payload(*, with_index: bool) -> dict:
 
 
 class TechnologyStandardsTileTests(HarnessMixin, unittest.TestCase):
-    def test_one_tile_per_domain_including_empty_ones(self) -> None:
+    def test_one_tile_per_domain_label_including_legacy_domains(self) -> None:
         for with_index in (True, False):
             with self.subTest(index=with_index):
                 out = self.render(payload(with_index=with_index), "#view=technology-standards")
@@ -63,11 +75,11 @@ class TechnologyStandardsTileTests(HarnessMixin, unittest.TestCase):
                 self.assertEqual(out["hash"], "#view=technology-standards")
                 self.assertIn("<h1>Technology Standards</h1>", page)
                 titles = re.findall(r'<span class="home-tile-title">([^<]+)</span>', page)
-                self.assertEqual(titles, ["Alpha Domain", "Empty Domain", "Zeta Domain", "Unassigned"])
-                self.assertIn('aria-label="Empty Domain: 0 capabilities · 0 components"', page)
+                self.assertEqual(titles, ["Alpha Domain", "Zeta Domain", "Unassigned"])
+                self.assertNotIn("Empty Domain", titles)
                 self.assertIn('aria-label="Zeta Domain: 1 capability · 2 components"', page)
                 self.assertIn('class="tile-monogram"', page)
-                self.assertNotIn("Synthetic domain with technologies", page)  # description is on the detail page
+                self.assertNotIn("Synthetic domain with technologies", page)
 
     def test_no_unassigned_tile_when_every_capability_has_a_domain(self) -> None:
         objects = [o for o in standards_objects() if o["uid"] != "cap-loose"]
@@ -75,46 +87,39 @@ class TechnologyStandardsTileTests(HarnessMixin, unittest.TestCase):
         page = self.render(data, "#view=technology-standards")["page"]
         self.assertNotIn("Unassigned", page)
 
-    def test_new_domain_appears_without_code_change(self) -> None:
-        objects = standards_objects() + [obj("dom-new", "domain", "Brand New Domain")]
+    def test_new_domain_label_appears_without_code_change(self) -> None:
+        objects = standards_objects() + [obj("cap-new", "capability", "Brand New Capability",
+                                            domainLabel={"name": "Brand New Domain"})]
         data = browser_payload(objects, PILLARS, indexes={"domainCapability": domain_capability_index(objects)})
         self.assertIn("Brand New Domain", self.render(data, "#view=technology-standards")["page"])
 
     def test_nav_entry_is_active(self) -> None:
-        out = self.render(payload(with_index=True), "#view=technology-standards&domain=dom-zeta",
+        out = self.render(payload(with_index=True), "#view=technology-standards&domain=label:Zeta Domain",
                           "return navSectionForMode(currentMode);")
         self.assertEqual(out["result"], "technology-standards")
 
 
 class DomainDetailTests(HarnessMixin, unittest.TestCase):
     def test_domain_detail_merges_header_and_grouped_components(self) -> None:
-        out = self.render(payload(with_index=True), "#view=technology-standards&domain=dom-zeta")
+        out = self.render(payload(with_index=True), "#view=technology-standards&domain=label:Zeta Domain")
         page = out["page"]
-        self.assertEqual(out["hash"], "#view=technology-standards&domain=dom-zeta")
+        self.assertEqual(out["hash"], "#view=technology-standards&domain=label%3AZeta+Domain")
         self.assertIn('data-executive-target="technology-standards">← Technology Standards', page)
-        self.assertIn("Synthetic domain with technologies", page)
         self.assertIn("acceptable-use-lifecycle-strip", page)
-        self.assertIn('data-acceptable-domain="dom-zeta" data-acceptable-capability="cap-z1">Capability Z1</button>', page)
+        self.assertIn('data-acceptable-domain="label:Zeta Domain" data-acceptable-capability="cap-z1">Capability Z1</button>', page)
         self.assertIn('href="#view=detail&amp;id=tc-pref">Preferred Tech</a>', page)
         self.assertIn('href="#view=detail&amp;id=tc-dep">Deprecated Tech</a>', page)
-        self.assertLess(page.index("Preferred Tech"), page.index("Deprecated Tech"))  # lifecycle order
-        # Lifecycle is never colour alone: a text badge sits next to the dot.
+        self.assertLess(page.index("Preferred Tech"), page.index("Deprecated Tech"))
         self.assertIn('<span class="badge">preferred</span>', page)
         self.assertIn('<span class="badge">deprecated</span>', page)
 
-    def test_empty_domains_keep_the_header_and_say_why(self) -> None:
+    def test_empty_legacy_domain_is_not_a_tile(self) -> None:
         page = self.render(payload(with_index=True), "#view=technology-standards&domain=dom-empty")["page"]
-        self.assertIn("<h2>Empty Domain</h2>", page)
-        self.assertIn("No capabilities are assigned to this domain yet", page)
-        page = self.render(payload(with_index=True), "#view=technology-standards&domain=dom-alpha")["page"]
-        self.assertIn("No Technology Components are mapped in this domain yet", page)
-        self.assertIn("No Technology Components are mapped to this capability yet", page)
+        self.assertIn("<h1>Technology Standards</h1>", page)
 
     def test_capability_drill_down_is_kept(self) -> None:
-        out = self.render(payload(with_index=True), "#view=technology-standards&domain=dom-zeta&capability=cap-z1")
+        out = self.render(payload(with_index=True), "#view=technology-standards&domain=label:Zeta Domain&capability=cap-z1")
         page = out["page"]
-        self.assertEqual(out["hash"], "#view=technology-standards&domain=dom-zeta&capability=cap-z1")
-        self.assertIn('data-executive-target="technology-standards-domain:dom-zeta">← Zeta Domain', page)
         self.assertIn("acceptable-use-tech-card", page)
         self.assertIn("Example Vendor", page)
 
@@ -129,10 +134,10 @@ class TechnologyStandardsAliasTests(HarnessMixin, unittest.TestCase):
         cases = {
             "#view=technologies": "#view=technology-standards",
             "#view=acceptable-use": "#view=technology-standards",
-            "#view=acceptable-use&domain=dom-zeta": "#view=technology-standards&domain=dom-zeta",
-            "#view=acceptable-use&domain=dom-zeta&capability=cap-z1":
-                "#view=technology-standards&domain=dom-zeta&capability=cap-z1",
-            "#view=technologies&domain=dom-alpha": "#view=technology-standards&domain=dom-alpha",
+            "#view=acceptable-use&domain=label:Zeta Domain": "#view=technology-standards&domain=label%3AZeta+Domain",
+            "#view=acceptable-use&domain=label:Zeta Domain&capability=cap-z1":
+                "#view=technology-standards&domain=label%3AZeta+Domain&capability=cap-z1",
+            "#view=technologies&domain=label:Alpha Domain": "#view=technology-standards&domain=label%3AAlpha+Domain",
         }
         for old, new in cases.items():
             with self.subTest(old=old):

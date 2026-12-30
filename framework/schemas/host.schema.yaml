@@ -19,6 +19,7 @@ optionalFields:
 - notes
 - operatingSystemComponent
 - computePlatformComponent
+- computeType
 - internalComponents
 - deploymentConfigurations
 - provisioningModel
@@ -54,6 +55,7 @@ fieldTypes:
   owner: dict
   tags: list
   notes: dict
+  computeType: str
   internalComponents: list
   deploymentConfigurations: list
   requirementGroups: list
@@ -159,6 +161,7 @@ fieldDescriptions:
   lifecycleStatus: Use candidate, preferred, existing-only, deprecated, or retired for this deployable host pattern.
   uid: Use the generated opaque UID for object identity. Do not edit it for display-name, product-name, or taxonomy changes.
   aliases: List prior or alternate human-readable names that should resolve to this object.
+  computeType: Optional free-form compute type or instance class for this host, such as general-purpose, memory-optimized, GPU, or bare-metal. Empty or whitespace-only values do not satisfy the compute-type requirement; a decision record can still satisfy it.
 listener:
   requiredFields:
   - name

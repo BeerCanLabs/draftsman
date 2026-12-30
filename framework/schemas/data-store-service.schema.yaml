@@ -29,6 +29,7 @@ optionalFields:
 - networkPlacement
 - patchingOwner
 - authenticationModel
+- complianceCerts
 - vendorGovernance
 - provisioningModel
 - deployablePackage
@@ -97,6 +98,7 @@ fieldTypes:
   deploymentConfigurations: list
   capabilities: list
   configurations: list
+  complianceCerts: list
   notes: dict
   vendorGovernance: dict
   requirementGroups: list
@@ -235,6 +237,7 @@ fieldDescriptions:
   catalogStatus: Use stub, incomplete, or complete to describe catalog maturity, not company adoption disposition.
   lifecycleStatus: Use candidate, preferred, existing-only, deprecated, or retired for this deployable service pattern.
   aliases: List prior or alternate human-readable names that should resolve to this object.
+  complianceCerts: Optional list of compliance certifications the vendor or appliance carries, such as SOC2 Type II or ISO27001. An empty list is valid and satisfies the SaaS and appliance compliance requirements.
 listener:
   requiredFields:
   - name
