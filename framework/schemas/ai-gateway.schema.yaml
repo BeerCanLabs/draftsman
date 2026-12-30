@@ -187,7 +187,7 @@ requirementImplementation:
     criteria: dict
 deprecated: true
 deprecatedReplacement: network_service with the AI Gateway capability (uid 01KTWS3D6T-5TAZ)
-aiHint: Deprecated. Existing ai_gateway objects still load and validate. New AI gateways are network_service objects whose capabilities list contains the AI Gateway capability (uid 01KTWS3D6T-5TAZ). Optional migration keeps the uid, path, and file name.
+aiHint: Deprecated. Existing ai_gateway objects still load and validate as service definitions. New AI gateways are network_service objects whose capabilities list contains the AI Gateway capability (uid 01KTWS3D6T-5TAZ). Optional migration keeps the uid, path, and file name.
 fieldDescriptions:
   schemaVersion: Use the schema version string supported by this framework release, normally "1.0".
   uid: Use the generated opaque UID for object identity. Do not edit it for display-name, product-name, or taxonomy changes.

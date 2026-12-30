@@ -56,7 +56,7 @@ fieldDescriptions:
   owner: Identify the company team accountable for lifecycle decisions on this capability; required in the effective workspace when implementations are assigned.
   domain: Deprecated. Optional UID of a legacy domain object. Prefer domainLabel. Existing values still load with a deprecation warning.
   domainLabel: Domain of this capability as a label. name is required; icon is optional. When both domainLabel and a legacy domain object exist and disagree, domainLabel wins.
-  implementations: List company-approved TechnologyComponent or shared service implementations; framework base files must leave this empty because the framework does not make company adoption decisions.
+  implementations: List company-approved TechnologyComponent or service definition implementations; framework base files must leave this empty because the framework does not make company adoption decisions.
   uid: Use the generated opaque UID for object identity. Do not edit it for display-name, product-name, or taxonomy changes.
   aliases: List prior or alternate human-readable names that should resolve to this object.
 implementation:
@@ -67,7 +67,7 @@ implementation:
   - configuration
   - notes
   fieldDescriptions:
-    ref: Reference a TechnologyComponent or shared service (runtime_service, data_store_service, network_service) approved to satisfy this capability.
+    ref: Reference a TechnologyComponent or service definition (runtime_service, data_store_service, network_service) approved to satisfy this capability.
     lifecycleStatus: 'Record the company disposition for this implementation: candidate, preferred, existing-only, deprecated, or retired.'
   enumFields:
     lifecycleStatus:

@@ -87,7 +87,7 @@ which makes the workspace look more custom than it is.
 
 ### Native Service Capabilities Are Self-Declared
 
-A shared service declares the native capabilities it provides in its
+A service definition declares the native capabilities it provides in its
 `capabilities` list, and the **Service Capability RequirementGroup**
 (`requirement-group-service-capability.yaml`) conditionally demands that the
 service document how each declared capability is delivered:

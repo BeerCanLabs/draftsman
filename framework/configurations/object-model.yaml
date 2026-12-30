@@ -53,7 +53,7 @@ leftSections:
             # layout: paired-center (two objects → grouped and centered)
 
   - id: architecture
-    label: SHARED SERVICES OBJECTS
+    label: SERVICE DEFINITIONS
     colorKey: architecture
     rows:
       - objects:
@@ -62,10 +62,16 @@ leftSections:
           - typeRef: data_store_service
             # layout: spread-3 (three objects → equal gaps, anchored to margins)
       - objects:
-          - typeRef: technology_component
-            xHint: 310   # x relative to panel left edge (x=8), so actual x=318
           - typeRef: host
-            xHint: 486   # actual x=494
+            # layout: center (single object → auto-centered)
+
+  - id: technology
+    label: TECHNOLOGY COMPONENTS
+    colorKey: architecture
+    rows:
+      - objects:
+          - typeRef: technology_component
+            # layout: center (single object → auto-centered)
 
 # ── Right panel: governance column spans full left-panel height ──────────────
 rightSection:
@@ -255,7 +261,7 @@ relationships:
     label: serviceGroups
     style: dashed
     color: teal
-    routing: stub_down            # indicates SDP describes shared services objects below
+    routing: stub_down            # indicates SDP describes service definitions below
 
   - id: product-component-deployed-on-runtime
     from: product_component

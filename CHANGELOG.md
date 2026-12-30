@@ -2,10 +2,12 @@
 
 ### Compatibility Impact
 
+- The shared services category is now displayed as service definitions in docs, skills, the browser, and schema descriptions. Existing catalogs keep working: `catalog/shared-services`, the `shared-services` owner role, and `paths.serviceDefinitionsFolder` stay the supported identifiers. No forced migration.
 - Backward compatible. Hosts, product components, runtime services, data store services, and network services may omit the new optional fields. Existing catalogs keep loading and validating. Existing `ai_gateway` objects still load and validate with a deprecation warning, and unmigrated objects keep the four AI gateway requirements. `domain` and `diagram_layout` objects, and `capability.domain`, stay valid and print deprecation warnings. No forced migration.
 
 ### Added
 
+- Validator NOTE `shared-services is an alias for service definitions`, printed at most once when a catalog uses the default `catalog/shared-services` folder or an object that sets `ownerRole: shared-services`. The NOTE does not change the exit code.
 - Optional `host.computeType` (free-form string), `product_component.runtimeRequirement` (free-form string), and `complianceCerts` (list of strings) on `runtime_service`, `data_store_service`, and `network_service`.
 - `tests/test_requirement_fields.py` checks that every requirement field key is declared on the target schema, with named notes for `software_deployment_pattern.deploymentTargets` and legacy `ai_gateway.modelRouting`.
 - `capability.domainLabel` (`name` required, `icon` optional) and `software_deployment_pattern.diagramOrder` (`logical` and `deployment` lists of `{ref, position}`).
@@ -17,6 +19,8 @@
 
 ### Changed
 
+- Docs, the user manual, skills, browser labels, template guidance, schema descriptions, and the object-model diagram name the category service definitions. Technology components stay technology components, and reference architectures stay in `catalog/governance/reference-architectures/`.
+- Browser catalog navigation lists hosts, runtime services, data store services, and network services under Service Definitions. Technology components remain under Supporting Content > Technology Components. The home grouping Platform & Shared Services keeps its name.
 - Requirement keys are unchanged. Compute-type and runtime-requirement can still be satisfied by a decision record. Empty `complianceCerts` lists still satisfy the SaaS and appliance compliance requirements.
 - `domain` and `diagram_layout` are deprecated types. `capability.domain` is optional and deprecated.
 - Diagrams read `diagramOrder` first. An inline order replaces a legacy `diagram_layout` entirely. `generate_diagram.py --write-layout` writes `diagramOrder` onto the pattern and leaves a separate `diagram_layout` file unchanged.
@@ -34,6 +38,7 @@
 
 ### Migration Notes
 
+- No catalog change is required. Keep files in `catalog/shared-services/` and keep using the `shared-services` owner role. `catalog/service-definitions` is not read automatically, and `service-definitions` is not an owner role. Set `paths.serviceDefinitionsFolder` only when the definitions folder is not the default alias.
 - No catalog change is required. After refreshing the framework, authors may record `computeType`, `runtimeRequirement`, and `complianceCerts` on the matching objects. Existing objects without those fields continue to validate.
 - To convert old domain and diagram layout files, run `draft migrate --retire-domain-layout --dry-run`, then `--write`. Existing inline `domainLabel` and `diagramOrder` values are kept. A domain or diagram_layout that another field or an approval rule still references is kept.
 - Adopters may leave existing `ai_gateway` objects unchanged. To consolidate, run `python3 .draft/framework/tools/draft.py migrate --ai-gateway --dry-run`, then `--write`. Migration does not add `modelRouting`; owners can add it afterward. Reference Architecture files are not rewritten.

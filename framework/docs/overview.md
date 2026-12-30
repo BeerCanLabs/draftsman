@@ -30,7 +30,7 @@ If an AI assistant is using this repo directly to author content, start with
 ## Engineering Objects
 
 Engineering objects represent first-party software components authored by the
-engineering team. They are deployed inside or on top of Shared Services Objects.
+engineering team. They are deployed on service definitions.
 
 | Object Type | Purpose |
 |---|---|
@@ -38,19 +38,24 @@ engineering team. They are deployed inside or on top of Shared Services Objects.
 | DataComponent | A first-party data schema, dataset, or storage unit that uses `runsOn` to reference the DataStoreService it is deployed on. |
 | SoftwareDeploymentPattern | The intended assembly of deployable objects for a product or product capability. |
 
-## Shared Services Objects
+## Service Definitions
 
-Shared Services objects are reusable infrastructure-level services that engineering
-objects run on or connect to.
+A service definition (formerly shared service) describes a reusable service that
+products instantiate, such as a runtime, data store, network service or host.
+The default folder remains `catalog/shared-services/`.
 
 | Object Type | Purpose |
 |---|---|
-| TechnologyComponent | A discrete vendor product, agent, operating system, compute platform, software package, or appliance product at a specific product/version level. |
-| Host | An operational platform that combines an operating system, compute platform, and required host capabilities. |
-| RuntimeService | Reusable runtime behavior such as web, app, cache, worker, messaging, or serverless runtime. |
-| DataStoreService | Durable data behavior such as database, file, object, search, analytics, or storage. |
-| NetworkService | Network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, or traffic inspection. |
-| ReferenceArchitecture | A reusable deployment approach that SoftwareDeploymentPatterns may follow. |
+| Host | A service definition for an operational platform that combines an operating system, compute platform, and required host capabilities. |
+| RuntimeService | A service definition for reusable runtime behavior such as web, app, cache, worker, messaging, or serverless runtime. |
+| DataStoreService | A service definition for durable data behavior such as database, file, object, search, analytics, or storage. |
+| NetworkService | A service definition for network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, or traffic inspection. |
+
+## Technology Components
+
+| Object Type | Purpose |
+|---|---|
+| TechnologyComponent | A technology component: a discrete vendor product, agent, operating system, compute platform, software package, or appliance product at a specific product/version level. It is not a service definition. |
 
 ## Governance Objects
 
@@ -59,6 +64,7 @@ objects run on or connect to.
 | Capability | A first-class architecture capability such as authentication, log management, operating system, or patch management. Frameworks and providers define the vocabulary; company capability owners approve TechnologyComponent implementations. |
 | RequirementGroup | The unified requirement model for DRAFT. Always-on groups define required questions for object completeness. Workspace-mode groups represent explicitly activated compliance or company requirements. |
 | Domain | A strategy grouping for related capabilities, used by the Draftsman to navigate from requirement to capability to approved implementation. |
+| ReferenceArchitecture | A reusable deployment approach that SoftwareDeploymentPatterns may follow. It is not a service definition. |
 | DecisionRecord | A record of a known risk, accepted decision, mitigation path, or follow-up attached to architecture content. |
 | DraftingSession | A machine-readable work-in-progress record that captures partial authoring state, generated objects, assumptions, and unresolved follow-up questions. |
 | ObjectPatch | A workspace overlay that changes selected fields on a framework-owned object without copying the full object. |

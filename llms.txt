@@ -24,20 +24,20 @@ vendor a reviewed framework copy under `.draft/framework/`.
 
 ## Core Concepts
 
-- TechnologyComponent: a third-party product, operating system, platform,
-  software, or agent object.
-- Host: an operational platform that combines an operating system, compute
-  platform, and required host capabilities.
-- RuntimeService: reusable runtime behavior such as web, app, cache, worker,
+- TechnologyComponent: a technology component for a third-party product, operating
+  system, platform, software, or agent. It is not a service definition.
+- Host: a service definition for an operational platform that combines an operating
+  system, compute platform, and required host capabilities.
+- RuntimeService: a service definition for reusable runtime behavior such as web, app, cache, worker,
   messaging, or serverless runtime.
-- DataStoreService: durable data behavior such as database, file, object,
+- DataStoreService: a service definition for durable data behavior such as database, file, object,
   search, analytics, or storage.
-- NetworkService: network or traffic-control behavior such as routing,
+- NetworkService: a service definition for network or traffic-control behavior such as routing,
   switching, segmentation, DNS, WAN, load balancing, ingress, WAF,
   firewalling, proxying, or traffic inspection.
 - Delivery Model: self-managed, PaaS, SaaS, and appliance are delivery models
   for service objects, not separate object types.
-- ReferenceArchitecture: a reusable deployment pattern.
+- ReferenceArchitecture: a reusable deployment pattern. It is not a service definition.
 - SoftwareDeploymentPattern: a product-specific intended deployment shape.
 - RequirementGroup: the unified interview, completeness, and control evidence
   model.

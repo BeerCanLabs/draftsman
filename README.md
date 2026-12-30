@@ -4,7 +4,7 @@
 
 DRAFT enables **Enterprise-Grade Vibe Coding** — an architecture-as-code framework where product engineers describe what they want to build to an AI coding assistant, and the AI drafts standard, compliant architecture specifications (Software Deployment Patterns).
 
-Speed and compliance are achieved together because product specifications can **only be assembled from company-approved shared services and reference architectures**.
+Speed and compliance are achieved together because product specifications can **only be assembled from company-approved service definitions and reference architectures**.
 
 > **The Core Vibe Coding Principle:** **AI drafts the architectural intent** (`.draft/sdp.yaml`); **the Composition Engine (`compose_iac.py`) composes the deterministic, audited infrastructure code** (`main.tf`). AI never generates free-form Terraform code directly; it stitches pre-approved, versioned platform modules.
 
@@ -17,10 +17,10 @@ DRAFT operates via a decentralized Architecture-as-Code architecture:
 1. **Decentralized Product Specs (Pattern 2)**:
    Product teams own their `.draft/sdp.yaml` pattern manifests directly in their application repositories. On pull request merge, a least-privilege GitHub Action automatically syncs the pattern payload to the central company `drafting-table` catalog using ephemeral tokens. `drafting-table` holds **zero read access** to private product source code repositories.
 
-2. **Shared Services Composition Split**:
-   Shared services in the catalog are explicitly split by `provisioningModel`:
-   - **`deployable`**: Resolves to real, versioned, callable Infrastructure-as-Code (IaC) modules (`deployablePackage: { registry, source, version }`). These shared services compose end-to-end deployable pipelines.
-   - **`reference-only`**: Legacy standards and "acceptable use" platforms without IaC modules. These satisfy `RequirementGroups` for compliance/audit purposes, but any pattern relying on them is capped at `catalogStatus: documentation` and cannot be marked `deployment-ready`.
+2. **Service Definitions Composition Split**:
+   Service definitions in the catalog are explicitly split by `provisioningModel`:
+   - **`deployable`**: Resolves to real, versioned, callable Infrastructure-as-Code (IaC) modules (`deployablePackage: { registry, source, version }`). These service definitions compose end-to-end deployable pipelines.
+   - **`reference-only`**: Legacy standards and "acceptable use" platforms without IaC modules. These satisfy `RequirementGroups` for compliance/audit purposes, but any pattern relying on them is capped at `catalogStatus: documentation` and cannot be marked `deployment-ready`. The default folder remains `catalog/shared-services/`.
 
 3. **AI Pair Programming via Draftsman**:
    Engineers pair with AI coding assistants (Cursor, Claude Code, Copilot, Antigravity) using the Draftsman skills in `framework/skills/`, which any agent or harness can load.
@@ -125,7 +125,7 @@ The Draftsman is delivered as portable skills, not as a deployed agent. `framewo
 - [AI framework index](AI_INDEX.md)
 - [User manual](framework/docs/user-manual.md)
 - [Draftsman instructions for AI](framework/docs/draftsman.md)
-- [Shared Services composition spec](framework/docs/SHARED_SERVICE_COMPOSITION_SPEC.md)
+- [Service definitions composition spec](framework/docs/SHARED_SERVICE_COMPOSITION_SPEC.md)
 - [Composition roadmap](framework/docs/COMPOSITION_ROADMAP.md)
 - [Engineering onboarding tutorial](framework/docs/engineering-onboarding.md)
 - [Shared Services onboarding tutorial](framework/docs/shared-services-onboarding.md)

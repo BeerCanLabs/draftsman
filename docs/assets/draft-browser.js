@@ -185,28 +185,47 @@ const DT_MAP_PRESETS = {
 // ───────────────────────────────────────────────────────────────────────────
 
 const SERVICE_OBJECT_TYPES = ['runtime_service', 'data_store_service', 'network_service'];
+const SERVICE_DEFINITION_TYPES = ['host', 'runtime_service', 'data_store_service', 'network_service'];
 const DEPLOYABLE_STANDARD_TYPES = ['host', 'runtime_service', 'data_store_service', 'network_service', 'product_component', 'data_component', 'product_component'];
+const CATEGORY_ALIASES = {
+  'shared-services': 'service-definitions',
+  'shared_services': 'service-definitions',
+  'shared services': 'service-definitions'
+};
 const AI_GATEWAY_CAPABILITY_UID = '01KTWS3D6T-5TAZ';
 const CATEGORY_CONFIG = [
   {
     id: 'architecture',
     label: 'Architecture Content',
     filters: [
-      { id: 'all', label: 'All', types: ['software_deployment_pattern', 'reference_architecture', 'host', 'runtime_service', 'data_store_service', 'network_service', 'product_component', 'data_component', 'product_component'] },
+      { id: 'all', label: 'All', types: ['software_deployment_pattern', 'reference_architecture', 'product_component', 'data_component', 'product_component'] },
       { id: 'software_deployment_pattern', label: 'Software Deployment Patterns', types: ['software_deployment_pattern'] },
       { id: 'reference_architecture', label: 'Reference Architectures', types: ['reference_architecture'] },
-      { id: 'deployable_objects', label: 'Deployable Objects', types: DEPLOYABLE_STANDARD_TYPES }
+      { id: 'deployable_objects', label: 'Deployable Objects', types: ['product_component', 'data_component'] }
     ],
     rows: [
       { id: 'software_deployment_pattern', label: 'Software Deployment Patterns', types: ['software_deployment_pattern'] },
       { id: 'reference_architecture', label: 'Reference Architectures', types: ['reference_architecture'] },
-      { id: 'host', label: 'Hosts', types: ['host'] },
-      { id: 'runtime_service', label: 'Runtime Services', types: ['runtime_service'] },
-      { id: 'data_store_service', label: 'DataStoreServices', types: ['data_store_service'] },
-      { id: 'network_service', label: 'Network Services', types: ['network_service'] },
       { id: 'product_component', label: 'Product Components', types: ['product_component'] },
       { id: 'data_component', label: 'Data Components', types: ['data_component'] },
       { id: 'product_component', label: 'ProductComponents', types: ['product_component'] }
+    ]
+  },
+  {
+    id: 'service-definitions',
+    label: 'Service Definitions',
+    filters: [
+      { id: 'all', label: 'All', types: SERVICE_DEFINITION_TYPES },
+      { id: 'host', label: 'Hosts', types: ['host'] },
+      { id: 'runtime_service', label: 'Runtime Services', types: ['runtime_service'] },
+      { id: 'data_store_service', label: 'DataStoreServices', types: ['data_store_service'] },
+      { id: 'network_service', label: 'Network Services', types: ['network_service'] }
+    ],
+    rows: [
+      { id: 'host', label: 'Hosts', types: ['host'] },
+      { id: 'runtime_service', label: 'Runtime Services', types: ['runtime_service'] },
+      { id: 'data_store_service', label: 'DataStoreServices', types: ['data_store_service'] },
+      { id: 'network_service', label: 'Network Services', types: ['network_service'] }
     ]
   },
   {
@@ -675,9 +694,18 @@ function applyRouteFromHash() {
     renderHomeView();
     return;
   }
-  const category = params.get('category');
-  activeCategory = CATEGORY_CONFIG.some(item => item.id === category) ? category : 'architecture';
+  const requestedCategory = params.get('category');
+  const aliasedCategory = CATEGORY_ALIASES[requestedCategory] || requestedCategory;
   const requestedFilter = params.get('filter');
+  if (SERVICE_DEFINITION_TYPES.includes(requestedFilter) && (!requestedCategory || requestedCategory === 'architecture' || CATEGORY_ALIASES[requestedCategory])) {
+    activeCategory = 'service-definitions';
+  } else if (CATEGORY_CONFIG.some(item => item.id === aliasedCategory)) {
+    activeCategory = aliasedCategory;
+  } else if (SERVICE_DEFINITION_TYPES.includes(requestedFilter)) {
+    activeCategory = 'service-definitions';
+  } else {
+    activeCategory = 'architecture';
+  }
   const categoryFilters = categoryConfig(activeCategory).filters;
   activeFilter = categoryFilters.some(item => item.id === requestedFilter)
     ? requestedFilter
@@ -3599,31 +3627,31 @@ const OBJECT_TYPE_GUIDE = {
     {
       type: 'technology_component',
       label: 'Technology Component',
-      purpose: 'A discrete vendor product, agent, operating system, platform, or software package with a specific product/version lifecycle.',
+      purpose: 'A technology component: a discrete vendor product, agent, operating system, platform, or software package with a specific product/version lifecycle. It is not a service definition.',
       deployableRole: 'Deployed as an ingredient inside Hosts and service objects.'
     },
     {
       type: 'host',
       label: 'Host',
-      purpose: 'An operational platform that combines an operating system, compute platform, and required host capabilities.',
+      purpose: 'A service definition for an operational platform that combines an operating system, compute platform, and required host capabilities.',
       deployableRole: 'Deploys the runtime substrate for self-managed services.'
     },
     {
       type: 'runtime_service',
       label: 'Runtime Service',
-      purpose: 'A reusable behavioral service such as web, app, cache, worker, messaging, or serverless runtime.',
+      purpose: 'A service definition (formerly shared service) for reusable runtime behavior such as web, app, cache, worker, messaging, or serverless runtime.',
       deployableRole: 'Deploys runtime behavior on a host or through PaaS, SaaS, or appliance delivery.'
     },
     {
       type: 'data_store_service',
       label: 'DataStoreService',
-      purpose: 'A reusable service for durable data such as database, file, object, search, analytics, or storage.',
+      purpose: 'A service definition for durable data such as database, file, object, search, analytics, or storage.',
       deployableRole: 'Deploys persistence behavior on a host or through PaaS, SaaS, or appliance delivery.'
     },
     {
       type: 'network_service',
       label: 'NetworkService',
-      purpose: 'Reusable network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN, load balancing, ingress, WAF, firewalling, proxying, or traffic inspection.',
+      purpose: 'A service definition for network or traffic-control behavior such as routing, switching, segmentation, DNS, WAN, load balancing, ingress, WAF, firewalling, proxying, or traffic inspection.',
       deployableRole: 'Deploys network and traffic-control behavior that other objects connect through or are protected by.'
     },
     {
@@ -3649,7 +3677,7 @@ const OBJECT_TYPE_GUIDE = {
     { type: 'capability', label: 'Capability', purpose: 'Names an ability required by architecture and records company-approved Technology Components for it.' },
     { type: 'requirement_group', label: 'Requirement Group', purpose: 'Groups requirements used by the Draftsman during interviews and by validation after authoring.' },
     { type: 'domain', label: 'Domain', purpose: 'Groups capabilities into a planning area such as compute, observability, identity, or data.' },
-    { type: 'reference_architecture', label: 'Reference Architecture', purpose: 'Documents a reusable deployment approach that Software Deployment Patterns may follow.' },
+    { type: 'reference_architecture', label: 'Reference Architecture', purpose: 'Documents a reusable deployment approach that Software Deployment Patterns may follow. It is not a service definition.' },
     { type: 'decision_record', label: 'Decision Record', purpose: 'Records an architecture decision, risk, exception, or rationale.' },
     { type: 'drafting_session', label: 'Drafting Session', purpose: 'Stores interview memory, assumptions, unresolved questions, and generated work while drafting.' },
     { type: 'object_patch', label: 'Object Patch', purpose: 'A workspace overlay that changes selected fields on a framework-owned object without copying the full object.' },
@@ -3819,7 +3847,7 @@ function renderCompanyOnboardingView() {
           <li>Capability owners are identified wherever implementations are mapped.</li>
           <li>Approved capabilities are referenced by Requirement Group requirements.</li>
           <li>Acceptable-use Technology Components are mapped by capability.</li>
-          <li>Baseline Hosts, Runtime Services, DataStoreServices, and Network Services exist for common deployment patterns.</li>
+          <li>Baseline service definitions for Hosts, Runtime Services, DataStoreServices, and Network Services exist for common deployment patterns.</li>
           <li>Validation passes and the generated browser reflects the catalog.</li>
         </ul>
       </section>
@@ -7077,7 +7105,7 @@ const PALETTE_VIEWS = [
   { id: 'home',                 label: 'Go to Home',                         icon: '⌂', aliases: ['Overview', 'Business Pillars', 'Software Deployment Patterns'] },
   { id: 'technology-standards', label: 'Go to Technology Standards',         icon: '✓', aliases: ['Acceptable Use', 'Technology Lifecycle'] },
   { id: 'manual',               label: 'Open User Manual',                   icon: '?', href: 'user-manual.html' },
-  { id: 'list',                 label: 'Browse catalog objects',             icon: '▤', aliases: ['Drafting Table'] },
+  { id: 'list',                 label: 'Browse catalog objects',             icon: '▤', aliases: ['Drafting Table', 'Shared Services', 'Service Definitions'] },
   { id: 'topology',             label: 'Go to Topology',                     icon: '⇄' },
   { id: 'diagrams',             label: 'Go to Diagrams',                     icon: '◫' },
   { id: 'object-types',         label: 'Go to Object Types',                 icon: '⬡' },

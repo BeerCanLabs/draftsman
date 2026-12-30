@@ -1,7 +1,7 @@
 ---
 type: documentation
 title: "Shared Services Onboarding Guide"
-description: "As a Shared Services representative, you are accountable for the **shared-services layer** of the architecture catalog."
+description: "As a Shared Services representative, you are accountable for the **service definitions** of the architecture catalog."
 tags:
   - draft
   - documentation
@@ -15,16 +15,19 @@ timestamp: 2026-06-12T21:06:02-07:00
 
 ---
 
-## 1. Overview of the Shared Services Layer
+## 1. Overview of Service Definitions
 
-As a Shared Services representative, you are accountable for the **shared-services layer** of the architecture catalog. You define the approved infrastructure platforms, database systems, networks, and third-party vendor software that Engineering product teams reference in their application models.
+As a Shared Services representative, you are accountable for the **service definitions** of the architecture catalog. You define the approved infrastructure platforms, database systems, networks, and third-party vendor software that Engineering product teams reference in their application models.
 
-The Shared Services layer comprises five core object types inside `catalog/shared-services/`:
-1. **TechnologyComponent** (`technology-components/`): Represents a discrete vendor product or release (e.g. Ubuntu 22.04 LTS, PostgreSQL 15, HAProxy 2.9).
-2. **Host** (`hosts/`): Represents a standard operating platform combining an operating system, compute substrate, and base capabilities.
-3. **RuntimeService** (`runtime-services/`): Represents a reusable execution runtime (e.g. AWS Lambda runtime, OpenStack Horizon, Nginx app runtime).
-4. **DataStoreService** (`data-store-services/`): Represents a reusable database or storage platform (e.g. a shared PostgreSQL instance, Amazon S3 bucket tier).
-5. **NetworkService** (`network-services/`): Represents standard network and traffic-control standards (e.g. WAF profiles, shared load balancers).
+A service definition (formerly shared service) describes a reusable service that products instantiate, such as a runtime, data store, network service or host. The default folder remains `catalog/shared-services/`, and the owner role remains `shared-services`.
+
+Service definitions comprise four core object types inside `catalog/shared-services/`:
+1. **Host** (`hosts/`): Represents a standard operating platform combining an operating system, compute substrate, and base capabilities.
+2. **RuntimeService** (`runtime-services/`): Represents a reusable execution runtime (e.g. AWS Lambda runtime, OpenStack Horizon, Nginx app runtime).
+3. **DataStoreService** (`data-store-services/`): Represents a reusable database or storage platform (e.g. a shared PostgreSQL instance, Amazon S3 bucket tier).
+4. **NetworkService** (`network-services/`): Represents standard network and traffic-control standards (e.g. WAF profiles, shared load balancers).
+
+**TechnologyComponent** (`technology-components/`) lives in the same folder and keeps the `shared-services` owner role, but it is a technology component, not a service definition. It represents a discrete vendor product or release (e.g. Ubuntu 22.04 LTS, PostgreSQL 15, HAProxy 2.9).
 
 ```text
 catalog/shared-services/
@@ -39,7 +42,7 @@ catalog/shared-services/
 
 ## 2. Choosing a Provisioning Model: `deployable` vs `reference-only`
 
-When publishing a shared service (`Host`, `RuntimeService`, `DataStoreService`, `NetworkService`, `AIGateway`), you must declare its `provisioningModel`:
+When publishing a service definition (`Host`, `RuntimeService`, `DataStoreService`, `NetworkService`, `AIGateway`), you must declare its `provisioningModel`:
 
 ### Path A: `provisioningModel: deployable` (Recommended for Modern Building Blocks)
 Use this path when your platform team maintains a versioned Infrastructure-as-Code (IaC) module or automated package repository (Terraform, OpenTofu, Helm, CloudFormation).
@@ -53,13 +56,13 @@ Use this path when your platform team maintains a versioned Infrastructure-as-Co
     version: v3.2.0
     modulePath: modules/encrypted-rds
   ```
-* **Impact**: Engineering product patterns (SDPs) that compose `deployable` shared services can be automatically built into executable IaC pipelines and reach `catalogStatus: complete` / `deployment-ready`.
+* **Impact**: Engineering product patterns (SDPs) that compose `deployable` service definitions can be automatically built into executable IaC pipelines and reach `catalogStatus: complete` / `deployment-ready`.
 
 ### Path B: `provisioningModel: reference-only` (For Legacy Tech & SaaS Platforms)
 Use this path for legacy technology standards, SaaS platforms, or manual infrastructure platforms that do not have an automated IaC module repository.
 
 * **Requirement**: Omit `deployablePackage` or explicitly set `provisioningModel: reference-only`.
-* **Impact**: `reference-only` objects still satisfy `RequirementGroups` for compliance, audit, and security controls. However, any Product SDP that relies on a `reference-only` shared service **is capped at `catalogStatus: documentation`** and cannot reach `deployment-ready` until an IaC module is published.
+* **Impact**: `reference-only` objects still satisfy `RequirementGroups` for compliance, audit, and security controls. However, any Product SDP that relies on a `reference-only` service definition **is capped at `catalogStatus: documentation`** and cannot reach `deployment-ready` until an IaC module is published.
 
 ---
 

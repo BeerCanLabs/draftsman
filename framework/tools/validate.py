@@ -302,9 +302,51 @@ register_ratchet_rule("ratchet-test-marker", _check_ratchet_test_marker)
 # ---------------------------------------------------------------------------
 INFRASTRUCTURE_TYPES = ("runtime_service", "data_store_service", "network_service", "host", "ai_gateway")
 SERVICE_DEFINITIONS_FOLDER_NAME = "shared-services"
+SHARED_SERVICES_OWNER_ROLE = "shared-services"
+SHARED_SERVICES_ALIAS_NOTE = "NOTE shared-services is an alias for service definitions"
 # Every check receives a context dict built by collect_ratchet_violations:
 # {"workspace_root": Path | None, "workspace_config": dict, "paths": {uid: Path}}.
 # Rules need the file location of an object (D51).
+
+
+def _source_path(path: Path) -> Path:
+    """Strip a multi-document suffix such as file.yaml:2 from a loaded object path."""
+    text = path.as_posix()
+    if ":" in path.name:
+        text = text.rsplit(":", 1)[0]
+    return Path(text)
+
+
+def object_in_default_shared_services_folder(path: Path, workspace_root: Path | None = None) -> bool:
+    """True when the object file lives under the default catalog/shared-services folder."""
+    source = _source_path(path)
+    parts = source.parts
+    for index in range(len(parts) - 1):
+        if parts[index] == "catalog" and parts[index + 1] == SERVICE_DEFINITIONS_FOLDER_NAME:
+            return True
+    if workspace_root is not None:
+        try:
+            rel = source.resolve().relative_to(workspace_root.resolve()).parts
+        except ValueError:
+            rel = ()
+        if len(rel) >= 2 and rel[0] == "catalog" and rel[1] == SERVICE_DEFINITIONS_FOLDER_NAME:
+            return True
+        if rel[:1] == (SERVICE_DEFINITIONS_FOLDER_NAME,):
+            return True
+    return False
+
+
+def catalog_uses_shared_services_alias(
+    objects: dict[Path, dict[str, Any]],
+    workspace_root: Path | None = None,
+) -> bool:
+    """True when a loaded object uses the shared-services folder or owner-role alias."""
+    for path, obj in objects.items():
+        if isinstance(obj, dict) and obj.get("ownerRole") == SHARED_SERVICES_OWNER_ROLE:
+            return True
+        if object_in_default_shared_services_folder(path, workspace_root):
+            return True
+    return False
 
 
 def service_definition_folders(workspace_config: dict[str, Any] | None) -> list[str]:
@@ -4210,7 +4252,7 @@ def validate_software_deployment_pattern(
                                 elif "enabled" not in auto:
                                     failures.append(f"{path}: tierVariants[{idx}].serviceGroupVariants[{sgv_idx}].autoscaling missing required field 'enabled'")
 
-    # Check for reference-only shared service dependencies
+    # Check for reference-only service definition dependencies
     if obj.get("catalogStatus") == "complete":
         referenced_uids = set()
         extract_referenced_uids(obj, referenced_uids)
@@ -4224,7 +4266,7 @@ def validate_software_deployment_pattern(
                     ref_only_deps.append(f"'{ref_obj.get('name') or ref_uid}' ({ref_uid})")
         if ref_only_deps:
             failures.append(
-                f"[{object_id}] SoftwareDeploymentPattern cannot be marked catalogStatus: complete because it depends on reference-only shared services: {', '.join(ref_only_deps)}. "
+                f"[{object_id}] SoftwareDeploymentPattern cannot be marked catalogStatus: complete because it depends on reference-only service definitions: {', '.join(ref_only_deps)}. "
                 "SDPs with reference-only dependencies are capped at catalogStatus: documentation (or incomplete/stub) and cannot be marked complete or deployment-ready."
             )
 
@@ -4779,7 +4821,7 @@ def validate_capability(
             warnings.append(message)
     implementations = obj.get("implementations", [])
     if not isinstance(implementations, list):
-        failures.append(f"{path}: Change implementations to a list of TechnologyComponent or shared service mappings")
+        failures.append(f"{path}: Change implementations to a list of TechnologyComponent or service definition mappings")
         return
     owner = obj.get("owner")
     if implementations and not (isinstance(owner, dict) and is_non_empty(owner.get("team"))):
@@ -4795,7 +4837,7 @@ def validate_capability(
         ref = implementation.get("ref")
         target = catalog_by_id.get(str(ref)) if is_non_empty(ref) else None
         if not target or target.get("type") not in {"technology_component", "runtime_service", "data_store_service", "network_service", "ai_gateway"}:
-            failures.append(f"{context}: Set ref to an existing TechnologyComponent or shared service UID; capability lifecycle applies only to discrete vendor product versions or shared enterprise services")
+            failures.append(f"{context}: Set ref to an existing TechnologyComponent or service definition UID; capability lifecycle applies only to discrete vendor product versions or shared enterprise services")
         lifecycle_status = implementation.get("lifecycleStatus")
         if lifecycle_status not in VALID_IMPLEMENTATION_STATUSES:
             failures.append(
@@ -6067,9 +6109,9 @@ def main(argv: list[str] | None = None) -> int:
                         prov_model = ref_obj.get("provisioningModel", "reference-only")
                         if prov_model != "deployable":
                             failures.append(
-                                f"Deployment readiness check failed: Shared service '{ref_obj.get('name') or ref_uid}' "
+                                f"Deployment readiness check failed: Service definition '{ref_obj.get('name') or ref_uid}' "
                                 f"(type: {ref_obj.get('type')}, uid: {ref_uid}) in SDP closed graph is reference-only (provisioningModel: {prov_model}). "
-                                f"Deployment-ready patterns must compose only deployable shared services."
+                                f"Deployment-ready patterns must compose only deployable service definitions."
                             )
 
             if not failures:
@@ -6111,6 +6153,8 @@ def main(argv: list[str] | None = None) -> int:
             print("Validation warnings:")
             for warning in warnings:
                 print(f"- {warning}")
+        if catalog_uses_shared_services_alias(objects, workspace_root):
+            print(SHARED_SERVICES_ALIAS_NOTE)
         return 1
 
     if warnings and not args.quiet and not args.summary_only:
@@ -6121,6 +6165,8 @@ def main(argv: list[str] | None = None) -> int:
 
     print("")
     print(f"Validated {len(files)} catalog files successfully.")
+    if catalog_uses_shared_services_alias(objects, workspace_root):
+        print(SHARED_SERVICES_ALIAS_NOTE)
     return 0
 
 

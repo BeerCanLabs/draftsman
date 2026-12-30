@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Migrate Shared Services in DRAFT Catalog to explicit provisioningModel choices.
+Migrate service definitions in a DRAFT catalog to explicit provisioningModel choices.
 
 Sets `provisioningModel: reference-only` (or `deployable` with `--deployable`) for
 all `host`, `runtime_service`, `data_store_service`, `network_service`, and `ai_gateway` objects.
@@ -62,12 +62,12 @@ def migrate_catalog(workspace_root: Path, set_deployable: bool = False, dry_run:
         except Exception as exc:
             print(f"Error processing {filepath}: {exc}", file=sys.stderr)
 
-    print(f"\nMigration complete. Updated {updated_count} shared service objects.")
+    print(f"\nMigration complete. Updated {updated_count} service definition objects.")
     return 0
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Migrate DRAFT catalog shared services to explicit provisioningModel.")
+    parser = argparse.ArgumentParser(description="Migrate DRAFT catalog service definitions to explicit provisioningModel.")
     parser.add_argument("--workspace", type=str, default=".", help="Path to DRAFT workspace directory (default: .)")
     parser.add_argument("--deployable", action="store_true", help="Set provisioningModel to 'deployable' with stub deployablePackage instead of 'reference-only'")
     parser.add_argument("--dry-run", action="store_true", help="Perform dry run without modifying files on disk")

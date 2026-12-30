@@ -242,7 +242,7 @@ fieldDescriptions:
   aliases: List prior or alternate human-readable names that should resolve to this object.
   complianceCerts: Optional list of compliance certifications the vendor or appliance carries, such as SOC2 Type II or ISO27001. An empty list is valid and satisfies the SaaS and appliance compliance requirements.
 aiHint: >
-  A NetworkService represents intrinsic network or traffic-control behavior: routing, switching,
+  A NetworkService is a service definition (formerly shared service) for intrinsic network or traffic-control behavior: routing, switching,
   segmentation, DNS, WAN transport, load balancing, ingress, WAF, firewalling, proxying, traffic
   inspection, and AI/LLM gateway routing. An AI gateway is a network_service whose capabilities list
   contains the AI Gateway capability (uid 01KTWS3D6T-5TAZ). Do not choose this type merely because
