@@ -219,12 +219,12 @@ const CATEGORY_CONFIG = [
       { id: 'all', label: 'All', types: ['capability', 'requirement_group', 'domain'] },
       { id: 'capability', label: 'Capabilities', types: ['capability'] },
       { id: 'requirement_group', label: 'Requirement Groups', types: ['requirement_group'] },
-      { id: 'domain', label: 'Strategy Map', types: ['domain'] }
+      { id: 'domain', label: 'Strategy Domains (deprecated)', types: ['domain'] }
     ],
     rows: [
       { id: 'capability', label: 'Capabilities', types: ['capability'] },
       { id: 'requirement_group', label: 'Requirement Groups', types: ['requirement_group'] },
-      { id: 'domain', label: 'Strategy Domains', types: ['domain'] }
+      { id: 'domain', label: 'Strategy Domains (deprecated)', types: ['domain'] }
     ]
   }
 ];
@@ -374,8 +374,20 @@ function setHashState(values) {
   }, 0);
 }
 
+function hasLegacyDomainObjects() {
+  return allObjects.some(object => object.type === 'domain');
+}
+
 function categoryConfig(categoryId = activeCategory) {
-  return CATEGORY_CONFIG.find(category => category.id === categoryId) || CATEGORY_CONFIG[0];
+  const category = CATEGORY_CONFIG.find(item => item.id === categoryId) || CATEGORY_CONFIG[0];
+  if (category.id !== 'framework' || hasLegacyDomainObjects()) return category;
+  return {
+    ...category,
+    filters: category.filters.filter(filter => filter.id !== 'domain').map(filter => (
+      filter.id === 'all' ? { ...filter, types: filter.types.filter(type => type !== 'domain') } : filter
+    )),
+    rows: category.rows.filter(row => row.id !== 'domain')
+  };
 }
 
 function activeFilterConfig() {
@@ -1776,10 +1788,11 @@ function acceptableUseGroups() {
       if (!implementations.length) {
         return;
       }
-      const domainId = capability.domain || 'domain.unassigned';
-      const domain = objectLookup[domainId] || {
+      const tile = capabilityDomainTile(capability);
+      const domainId = tile.id;
+      const domain = {
         id: domainId,
-        name: capability.domain || 'Unassigned Domain',
+        name: tile.name,
         description: ''
       };
       if (!groups.has(domainId)) {
@@ -3915,16 +3928,38 @@ function focusMainHeading() {
   heading.focus({ preventScroll: true });
 }
 
+const UNASSIGNED_DOMAIN_ID = 'domain.unassigned';
+
+function capabilityDomainTile(capability) {
+  const label = capability.domainLabel;
+  if (label && typeof label === 'object' && String(label.name || '').trim()) {
+    const name = String(label.name).trim();
+    return { id: `label:${name}`, name, icon: label.icon || '' };
+  }
+  const domainId = capability.domain || '';
+  if (domainId && objectLookup[domainId]) {
+    const domain = objectLookup[domainId];
+    const name = String(domain.name || domainId).trim();
+    return { id: `label:${name}`, name, icon: domain.icon || '' };
+  }
+  if (domainId) {
+    return { id: `label:${domainId}`, name: domainId, icon: '' };
+  }
+  return { id: UNASSIGNED_DOMAIN_ID, name: 'Unassigned', icon: '' };
+}
+
 function acceptableUseDomainModels({ includeEmpty = false } = {}) {
   const indexedDomains = catalogIndexes.domainCapability?.domains;
   if (Array.isArray(indexedDomains)) {
     return indexedDomains.map(indexDomain => {
       const domainId = indexDomain.id || indexDomain.uid || 'domain.unassigned';
-      const domain = objectLookup[domainId] || {
+      const domain = {
         id: domainId,
         uid: domainId,
         name: indexDomain.name || domainId,
-        description: indexDomain.description || ''
+        description: indexDomain.description || '',
+        iconSrc: indexDomain.iconSrc || '',
+        iconKind: indexDomain.iconKind || ''
       };
       const capabilityGroups = (indexDomain.capabilities || []).map(indexCapability => {
         const capabilityId = indexCapability.id || indexCapability.uid;
@@ -3952,19 +3987,17 @@ function acceptableUseDomainModels({ includeEmpty = false } = {}) {
 
   const groups = new Map();
   allObjects
-    .filter(object => object.type === 'domain')
-    .forEach(domain => {
-      groups.set(domain.id, { domain, capabilityGroups: [], rows: [] });
-    });
-  allObjects
     .filter(object => object.type === 'capability')
     .sort((a, b) => a.name.localeCompare(b.name))
     .forEach(capability => {
-      const domainId = capability.domain || 'domain.unassigned';
-      const domain = objectLookup[domainId] || {
+      const tile = capabilityDomainTile(capability);
+      const domainId = tile.id;
+      const domain = {
         id: domainId,
-        name: capability.domain || 'Unassigned Domain',
-        description: ''
+        uid: domainId,
+        name: tile.name,
+        description: '',
+        icon: tile.icon
       };
       if (!groups.has(domainId)) {
         groups.set(domainId, { domain, capabilityGroups: [], rows: [] });
@@ -4001,23 +4034,20 @@ function acceptableUseDomainModels({ includeEmpty = false } = {}) {
     });
 }
 
-// Technology Standards shows every Domain object in the catalog (framework
-// built-ins, workspace domains and overlays), including domains with no
-// capabilities or no mapped technologies, sorted by name. Capabilities with no
-// domain collect on one Unassigned tile, last. Membership comes from
-// Capability.domain (via the domain/capability index when it is present).
-const UNASSIGNED_DOMAIN_ID = 'domain.unassigned';
-
+// Technology Standards shows one tile per distinct domainLabel.name (legacy
+// capabilities with only domain use that domain's name). Names group by exact
+// text after trimming. Unassigned is last and omitted when empty.
 function technologyStandardsDomainModels() {
   const groups = acceptableUseDomainModels({ includeEmpty: true });
   const isUnassigned = group => group.domain.id === UNASSIGNED_DOMAIN_ID;
   return groups
-    .map(group => (isUnassigned(group) && !objectLookup[UNASSIGNED_DOMAIN_ID]
+    .map(group => (isUnassigned(group)
       ? { ...group, domain: { ...group.domain, name: 'Unassigned' } }
       : group))
     .filter(group => !isUnassigned(group) || group.capabilityGroups.length > 0)
     .sort((a, b) => Number(isUnassigned(a)) - Number(isUnassigned(b))
-      || (a.domain.name || a.domain.id || '').localeCompare(b.domain.name || b.domain.id || ''));
+      || (a.domain.name || '').toLowerCase().localeCompare((b.domain.name || '').toLowerCase())
+      || ((a.domain.name || '') < (b.domain.name || '') ? -1 : (a.domain.name || '') > (b.domain.name || '') ? 1 : 0));
 }
 
 function acceptableUseStats(groups) {
@@ -4449,7 +4479,7 @@ function technologyStandardsDomainTileMarkup(group) {
 // field (an image path, a framework pictogram key, or a pictogram matching the
 // name / file stem) into iconSrc; anything else gets the monogram.
 function domainIconMarkup(domain) {
-  const source = domain.uid ? (objectLookup[domain.uid] || domain) : domain;
+  const source = (domain.iconSrc ? domain : null) || (domain.uid ? (objectLookup[domain.uid] || domain) : domain);
   return tileIconMarkup(source, source.name || domain.name || domain.id, source.uid || domain.id);
 }
 
@@ -4580,7 +4610,7 @@ function renderTechnologyStandardsView({ domainId = null, capabilityId = null } 
           <p>Company-approved technologies, by domain</p>
         </div>
         <div class="home-tiles tech-standards-grid">
-          ${groups.map(technologyStandardsDomainTileMarkup).join('') || '<p class="empty-state">No Domain objects are in this catalog yet.</p>'}
+          ${groups.map(technologyStandardsDomainTileMarkup).join('') || '<p class="empty-state">No capabilities are in this catalog yet.</p>'}
         </div>
       </div>
     `;

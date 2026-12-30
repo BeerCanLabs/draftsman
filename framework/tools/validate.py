@@ -21,6 +21,20 @@ from uid_utils import UID_PATTERN_TEXT, generate_uid
 from protocol_families import family
 from exposure import EDGE_SLOTS as EXPOSURE_EDGE_SLOTS
 import registration_policy
+try:
+    from domain_layout import (
+        DOMAIN_LABEL_KEYS,
+        domain_label_disagrees,
+        domain_label_of,
+        diagram_order_disagrees,
+    )
+except ImportError:  # pragma: no cover - package import path for tests
+    from framework.tools.domain_layout import (
+        DOMAIN_LABEL_KEYS,
+        domain_label_disagrees,
+        domain_label_of,
+        diagram_order_disagrees,
+    )
 
 
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
@@ -4254,9 +4268,14 @@ def dr_matches_domain(
     if linked_uid:
         linked_obj = catalog_by_id.get(str(linked_uid))
         if linked_obj:
-            if linked_obj.get("type") == "capability" and linked_obj.get("domain") == domain_id:
+            if linked_obj.get("type") == "capability" and (
+                linked_obj.get("domain") == domain_id
+                or (isinstance(linked_obj.get("domainLabel"), dict) and linked_obj["domainLabel"].get("name") == domain_id)
+            ):
                 return True
-            if linked_obj.get("type") == "domain" and linked_obj.get("uid") == domain_id:
+            if linked_obj.get("type") == "domain" and (
+                linked_obj.get("uid") == domain_id or linked_obj.get("name") == domain_id
+            ):
                 return True
 
     dr_uid = obj.get("uid")
@@ -4282,7 +4301,13 @@ def dr_matches_domain(
                             related_cap = req.get("relatedCapability")
                             if related_cap:
                                 cap_obj = catalog_by_id.get(str(related_cap))
-                                if cap_obj and cap_obj.get("domain") == domain_id:
+                                if cap_obj and (
+                                    cap_obj.get("domain") == domain_id
+                                    or (
+                                        isinstance(cap_obj.get("domainLabel"), dict)
+                                        and cap_obj["domainLabel"].get("name") == domain_id
+                                    )
+                                ):
                                     return True
     return False
 
@@ -4633,6 +4658,55 @@ def collect_requirement_capability_refs(requirement_groups: dict[str, dict[str, 
 
 
 
+def validate_domain_label(obj: dict[str, Any], path: Path, failures: list[str]) -> None:
+    if "domainLabel" not in obj or obj.get("domainLabel") is None:
+        return
+    label = obj.get("domainLabel")
+    if not isinstance(label, dict):
+        failures.append(f"{path}: Change domainLabel to a mapping with a required name")
+        return
+    unknown = sorted(str(key) for key in label if key not in DOMAIN_LABEL_KEYS)
+    if unknown:
+        failures.append(f"{path}: Unknown keys inside domainLabel: {unknown}")
+    name = label.get("name")
+    if not isinstance(name, str) or not name.strip():
+        failures.append(f"{path}: domainLabel.name is a required non-empty string")
+    if "icon" in label and label.get("icon") is not None and not isinstance(label.get("icon"), str):
+        failures.append(f"{path}: domainLabel.icon must be a string when present")
+
+
+def validate_diagram_order_entries(
+    obj: dict[str, Any],
+    path: Path,
+    catalog_by_id: dict[str, dict[str, Any]],
+    failures: list[str],
+    warnings: list[str],
+) -> None:
+    order = obj.get("diagramOrder")
+    if order is None:
+        return
+    if not isinstance(order, dict):
+        failures.append(f"{path}: Change diagramOrder to a mapping with optional logical and deployment lists")
+        return
+    for view in ("logical", "deployment"):
+        entries = order.get(view)
+        if entries is None:
+            continue
+        if not isinstance(entries, list):
+            failures.append(f"{path}: Change diagramOrder.{view} to a list of {{ref, position}} entries")
+            continue
+        for index, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                failures.append(f"{path}: diagramOrder.{view}[{index}] must be a mapping")
+                continue
+            position = entry.get("position")
+            if position is not None and (isinstance(position, bool) or not isinstance(position, int) or position < 1):
+                failures.append(f"{path}: diagramOrder.{view}[{index}].position must be a positive integer (got {position!r})")
+            ref = entry.get("ref")
+            if is_non_empty(ref) and ref not in catalog_by_id and not str(ref).startswith("ext:"):
+                warnings.append(f"{path}: diagramOrder.{view}[{index}].ref '{ref}' resolves to no catalog object and is not an ext: id")
+
+
 def validate_capability(
     obj: dict[str, Any],
     path: Path,
@@ -4642,9 +4716,20 @@ def validate_capability(
     failures: list[str],
     warnings: list[str],
 ) -> None:
+    validate_domain_label(obj, path, failures)
     domain_id = obj.get("domain")
-    if domain_id not in domain_ids:
-        failures.append(f"{path}: Set domain to an existing domain object UID; '{domain_id}' was not found")
+    capability_uid = str(obj.get("uid") or "")
+    if is_non_empty(domain_id):
+        warnings.append(f"WARNING {capability_uid} deprecated field domain: use domainLabel")
+        if domain_id not in domain_ids:
+            failures.append(f"{path}: Set domain to an existing domain object UID; '{domain_id}' was not found")
+        else:
+            label = domain_label_of(obj)
+            domain_obj = catalog_by_id.get(str(domain_id))
+            if label and isinstance(domain_obj, dict) and domain_label_disagrees(obj.get("domainLabel") or {}, domain_obj):
+                warnings.append(
+                    f"WARNING {capability_uid} domainLabel differs from domain {domain_id}: using domainLabel"
+                )
     capability_id = obj.get("uid")
     if is_non_empty(capability_id) and capability_id not in requirement_capability_refs:
         message = (
@@ -5796,8 +5881,25 @@ def main(argv: list[str] | None = None) -> int:
         if obj.get("type") == "relationship":
             validate_relationship(obj, path, catalog_by_id, failures)
             validate_protocol_family(obj, path, catalog_by_id, warnings)
+        if obj.get("type") == "domain":
+            warnings.append("WARNING deprecated type domain: domain is now a label on capability")
+        if obj.get("type") == "diagram_layout":
+            warnings.append("WARNING deprecated type diagram_layout: box order now lives on the pattern")
         if obj.get("type") == "software_deployment_pattern":
             validate_exposed_through(obj, path, catalog_by_id, failures, exposure_role_context)
+            validate_diagram_order_entries(obj, path, catalog_by_id, failures, warnings)
+            if isinstance(obj.get("diagramOrder"), dict):
+                pattern_uid = str(obj.get("uid") or "")
+                layouts = [
+                    other for other in catalog_by_id.values()
+                    if other.get("type") == "diagram_layout" and other.get("pattern") == pattern_uid
+                ]
+                layouts.sort(key=lambda item: str(item.get("uid") or ""))
+                if layouts and diagram_order_disagrees(obj.get("diagramOrder") or {}, layouts[0]):
+                    layout_uid = str(layouts[0].get("uid") or "")
+                    warnings.append(
+                        f"WARNING {pattern_uid} diagramOrder differs from diagram_layout {layout_uid}: using diagramOrder"
+                    )
         if obj.get("type") == "reference_architecture":
             validate_fills(obj, path, catalog_by_id, failures, exposure_role_context)
         if obj.get("type") == "diagram_layout":

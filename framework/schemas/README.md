@@ -12,7 +12,7 @@ refs, roles, or capability IDs as map keys.
 
 ## Diagram Layout
 
-`diagram_layout` (`diagram-layout.schema.yaml`) records the box order a person wants for one `software_deployment_pattern` in the page that `framework/tools/generate_diagram.py` renders. `pattern` must be the uid of a deployment pattern; the validator fails otherwise. `logical` and `deployment` list `{ref, position}` entries, where `ref` is a catalog uid or an `ext:` id and `position` is a positive integer; a `ref` that resolves to nothing is a warning. Keep the file beside the pattern file. `generate_diagram.py --sdp <pattern> --write-layout` creates or updates it from the computed order. An in-place update rewrites the file and drops hand-written comments.
+`diagram_layout` (`diagram-layout.schema.yaml`) is deprecated. Existing objects still load with a warning. Box order now lives on the `software_deployment_pattern` as `diagramOrder`, with optional `logical` and `deployment` lists of `{ref, position}`. When `diagramOrder` is present it wins over a legacy layout; a missing view uses the default computed order. `generate_diagram.py --sdp <pattern> --write-layout` writes `diagramOrder` onto the pattern and leaves a separate `diagram_layout` file unchanged.
 
 ## Validation Baseline
 

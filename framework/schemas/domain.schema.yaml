@@ -1,5 +1,6 @@
 schemaVersion: '1.0'
 type: domain
+deprecated: true
 defaultOwnerRole: draft-admins
 requiredFields:
 - schemaVersion
@@ -22,11 +23,11 @@ deprecatedFields:
 - capabilities
 fieldDescriptions:
   schemaVersion: Use the schema version string supported by this framework release, normally "1.0".
-  type: Use domain.
+  type: Use domain. This type is deprecated; put the domain on each capability as domainLabel.
   name: Name the strategy or capability domain.
   capabilities: Deprecated; capability membership is derived from each Capability object's domain field.
   uid: Use the generated opaque UID for object identity. Do not edit it for display-name, product-name, or taxonomy changes.
   aliases: List prior or alternate human-readable names that should resolve to this object.
-  icon: Optional tile icon for the browser's Technology Standards page. Either an image path (.svg, .png, .jpg, .jpeg, .gif or .webp) relative to the workspace root or to this object's folder, which the generator copies into docs/assets/domain-icons/, or a key from the framework pictogram set (analytics, compute, data, identity, integration, network, observability, security, delivery, ai, testing, generic). Without it the browser tries a pictogram matching the name or file name, then draws a stable monogram.
-aiHint: A Domain names a strategy or technology planning area. Capability membership is derived from Capability.domain, not authored on the Domain object.
+  icon: Optional tile icon. Either an image path (.svg, .png, .jpg, .jpeg, .gif or .webp) relative to the workspace root or to this object's folder, or a key from the framework pictogram set (analytics, compute, data, identity, integration, network, observability, security, delivery, ai, testing, generic). New catalogs should set domainLabel.icon on the capability instead.
+aiHint: Deprecated. A Domain used to name a strategy or technology planning area. New catalogs put the domain on each capability as domainLabel {name, icon}. Existing domain objects still load and validate with a deprecation warning.
 uidPattern: ^[0-9A-HJKMNP-TV-Z]{10}-[0-9A-HJKMNP-TV-Z]{4}$
