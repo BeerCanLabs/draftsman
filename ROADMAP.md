@@ -121,3 +121,12 @@ Future work may revive the app as optional convenience tooling for:
 - framework refresh helpers
 
 Until then, the canonical workflow is the repo plus the user's chosen AI tool.
+
+## Future Enhancements: Service Definition Change Notifications
+
+When a service definition publishes a new version, notify the owners of
+consuming products (as listed by `draft impact`) with what changed and which
+version and setup they pinned.
+
+Today DRAFT provides only the impact list; owners are told through the owning
+team's own channels.
