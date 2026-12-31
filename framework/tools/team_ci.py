@@ -4,11 +4,15 @@
 Runs in a product team's repository from ``templates/github/product-repo-draft-ci.yml.tmpl``:
 
 * ``drift``: does this change touch the product's components without touching its DRAFT YAML
-  (``.draft/sdp.yaml``, ``.draft/catalog/``)? On a pull request it flags that (a warning, or a failure
+  (``.draft/sdp.yaml``, ``.draft/catalog/``, a module ``.draft/definition.yaml``, or a
+  ``.draft/reference-architecture.yaml``)? On a pull request it flags that (a warning, or a failure
   in ``fail`` mode) unless the acknowledge label is on the pull request.
 * ``preview``: what the drafting table's receiver would do with this commit. It packs the product's
-  YAML, applies it to a scratch checkout of the drafting table the way ``sdp_sync.py receive`` stores a
-  sync (registration and status, ownership, references), then runs the table's full ``validate.py``.
+  YAML, or one module manifest when ``--module-path`` is set, applies it to a scratch checkout of the
+  drafting table the way ``sdp_sync.py receive`` stores a sync (registration and status, ownership,
+  references), then runs the table's full ``validate.py``.
+  ``--all-registrations`` previews every active registration for the repository: the root product
+  only when a product registration exists, and each module with its ``modulePath`` and kind.
   The OIDC identity check is the receiver's alone and is not simulated.
 * ``yaml-pr``: after a push to the default branch that changed components without YAML and without
   the acknowledge label, open the YAML pull request for team review: one branch ``draft-yaml/<sha>``
@@ -36,6 +40,7 @@ TOOLS_ROOT = Path(__file__).resolve().parent
 if str(TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(TOOLS_ROOT))
 
+import module_sync  # noqa: E402
 import sdp_sync  # noqa: E402
 
 CONFIG_PATH = ".draft/ci.yaml"
@@ -50,7 +55,12 @@ DEFAULTS: Dict[str, Any] = {
     # Paths that never count, even inside a component path.
     "ignorePaths": ["**/*.md", "docs/**", "test/**", "tests/**", "**/__tests__/**", "**/*_test.*", "**/*.test.*", "**/*.spec.*"],
     # The product's DRAFT YAML: a change here is the matching update.
-    "draftPaths": [".draft/sdp.yaml", ".draft/catalog/**"],
+    "draftPaths": [
+        ".draft/sdp.yaml",
+        ".draft/catalog/**",
+        "**/.draft/definition.yaml",
+        "**/.draft/reference-architecture.yaml",
+    ],
     "mode": "warn",                       # warn | fail (pull requests only; a push is never failed)
     "acknowledgeLabel": "draft-no-change",
     "reviewFile": ".draft/review.yaml",
@@ -65,6 +75,54 @@ Run = Callable[..., "subprocess.CompletedProcess[str]"]
 
 def default_run(args: List[str], input: Optional[str] = None, cwd: Optional[Path] = None) -> "subprocess.CompletedProcess[str]":
     return subprocess.run(args, input=input, cwd=cwd, capture_output=True, text=True, check=False)
+
+
+def _base_is_readable(workspace: Path, base: str, run: Run) -> bool:
+    probed = run(["git", "cat-file", "-e", f"{base}^{{commit}}"], cwd=workspace)
+    return probed.returncode == 0
+
+
+def _ensure_base_commit(workspace: Path, base: str, run: Run) -> bool:
+    """Make ``base`` readable, fetching it when a shallow checkout omitted that commit."""
+    if _base_is_readable(workspace, base, run):
+        return True
+    run(["git", "fetch", "--no-tags", "origin", base], cwd=workspace)
+    if _base_is_readable(workspace, base, run):
+        return True
+    run(["git", "fetch", "--no-tags", "--depth=1", "origin", base], cwd=workspace)
+    return _base_is_readable(workspace, base, run)
+
+
+def _previous_centrals(workspace: Path, base: str, run: Run) -> Optional[Dict[str, Optional[Dict[str, Any]]]]:
+    """Central catalog objects at ``base``, keyed by uid.
+
+    Returns None when ``base`` cannot be read, so a missing commit is not treated
+    as every handover uid having no previous central file.
+    """
+    import yaml
+    import module_sync
+
+    if not _ensure_base_commit(workspace, base, run):
+        return None
+    previous: Dict[str, Optional[Dict[str, Any]]] = {}
+    listed = run(["git", "ls-tree", "-r", "--name-only", base, "--", "catalog"], cwd=workspace)
+    if listed.returncode != 0:
+        return None
+    for relative in (listed.stdout or "").splitlines():
+        if not relative.endswith((".yaml", ".yml")):
+            continue
+        shown = run(["git", "show", f"{base}:{relative}"], cwd=workspace)
+        if shown.returncode != 0:
+            continue
+        try:
+            data = yaml.safe_load(shown.stdout or "")
+        except yaml.YAMLError:
+            continue
+        if isinstance(data, dict) and data.get("uid"):
+            previous[str(data["uid"])] = data
+    for uid in module_sync.handover_owner_names(workspace):
+        previous.setdefault(uid, None)
+    return previous
 
 
 class CiError(RuntimeError):
@@ -159,44 +217,137 @@ def drift_message(drift: Drift, config: Dict[str, Any]) -> str:
         return f"{len(drift.components)} component file(s) changed; the '{config['acknowledgeLabel']}' label records that the architecture did not change."
     shown = ", ".join(drift.components[:10]) + (" …" if len(drift.components) > 10 else "")
     return (f"{len(drift.components)} component file(s) changed without a DRAFT YAML update: {shown}. "
-            f"Update .draft/sdp.yaml or .draft/catalog/ in this pull request, or add the '{config['acknowledgeLabel']}' "
+            f"Update .draft/sdp.yaml, .draft/catalog/, a module .draft/definition.yaml, or a "
+            f".draft/reference-architecture.yaml in this pull request, or add the '{config['acknowledgeLabel']}' "
             "label if the architecture did not change.")
 
 
 # --------------------------------------------------------------------------- preview
 
 
-def preview(repo_root: Path, repository: str, table: Path, commit: str = "0" * 40, run: Run = default_run) -> Dict[str, Any]:
-    """Apply this commit's YAML to a scratch copy of the drafting table as receive would, then validate it."""
-    payload = sdp_sync.pack(repo_root, repository, commit, "refs/heads/preview", correlation_id="preview")
-    with tempfile.TemporaryDirectory() as tmp:
-        workspace = Path(tmp) / "table"
-        shutil.copytree(table, workspace, ignore=shutil.ignore_patterns(".git"))
-        try:
-            registration = sdp_sync.find_registration(workspace, repository)
-            warnings = sdp_sync.check_registration_status(workspace, registration)
-            objects = {path: sdp_sync.parse_object(path, text) for path, text in sorted(payload["files"].items())}
-            sdp_sync.check_ownership(workspace, repository, objects)
-            sdp_sync.check_references(workspace, repository, objects)
-        except sdp_sync.SyncError as exc:
-            return {"status": "rejected", "message": str(exc), "validation": ""}
-        folder = workspace / sdp_sync.CACHE_ROOT / sdp_sync.product_slug(repository)
+def _apply_preview_payload(
+    workspace: Path,
+    repo_root: Path,
+    repository: str,
+    commit: str,
+    module_path: str | None,
+    kind: str | None,
+) -> Dict[str, Any]:
+    """Pack and store one registration's YAML in a scratch table, as receive would."""
+    payload = sdp_sync.pack(
+        repo_root, repository, commit, "refs/heads/preview", correlation_id="preview",
+        module_path=module_path, kind=kind,
+    )
+    registration = sdp_sync.find_registration(workspace, repository, module_path)
+    warnings = sdp_sync.check_registration_status(workspace, registration)
+    if module_path:
+        sdp_sync.check_module_files(payload, registration)
+        objects = {}
+        if payload["action"] == "upsert":
+            source_path, text = next(iter(payload["files"].items()))
+            objects[source_path] = sdp_sync.parse_module_object(
+                source_path, text, module_sync.registration_kind(registration),
+            )
+            sdp_sync.check_module_ownership(
+                workspace, repository, objects, module_sync.cache_folder_name(module_path),
+            )
+    else:
+        objects = {path: sdp_sync.parse_object(path, text) for path, text in sorted(payload["files"].items())}
+        sdp_sync.check_ownership(workspace, repository, objects)
+        sdp_sync.check_references(workspace, repository, objects)
+    folder = workspace / sdp_sync.CACHE_ROOT / sdp_sync.product_slug(repository)
+    if module_path:
+        module_dir = folder / module_sync.cache_folder_name(module_path)
+        if payload["action"] == "delete":
+            if module_dir.exists():
+                shutil.rmtree(module_dir)
+        else:
+            if module_dir.exists():
+                shutil.rmtree(module_dir)
+            manifest = module_sync.module_manifest_name(module_sync.registration_kind(registration))
+            target = module_dir / manifest
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(next(iter(payload["files"].values())), encoding="utf-8")
+    else:
         if folder.exists():
-            shutil.rmtree(folder)
+            for child in list(folder.iterdir()):
+                if child.name in ("sdp.yaml", "catalog"):
+                    if child.is_dir():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink()
         for path, text in payload["files"].items():
             target = folder / Path(*sdp_sync.cache_path(path).parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8")
-        validator = workspace / ".draft" / "framework" / "tools" / "validate.py"
-        if not validator.is_file():
-            validator = TOOLS_ROOT / "validate.py"
-        proc = run([sys.executable, str(validator), "--workspace", str(workspace)])
-        output = (proc.stdout + proc.stderr).strip()
-        status = "valid" if proc.returncode == 0 else "invalid"
-        message = ("the drafting table validates with this commit's YAML" if status == "valid"
-                   else "the drafting table does not validate with this commit's YAML")
-        return {"status": status, "message": message, "warnings": warnings, "validation": output,
-                "action": payload["action"], "files": sorted(payload["files"])}
+    return {"warnings": warnings, "action": payload["action"], "files": sorted(payload["files"])}
+
+
+def _validate_preview_workspace(workspace: Path, run: Run, warnings: List[str], files: List[str],
+                                action: str) -> Dict[str, Any]:
+    validator = workspace / ".draft" / "framework" / "tools" / "validate.py"
+    if not validator.is_file():
+        validator = TOOLS_ROOT / "validate.py"
+    proc = run([sys.executable, str(validator), "--workspace", str(workspace)])
+    output = (proc.stdout + proc.stderr).strip()
+    status = "valid" if proc.returncode == 0 else "invalid"
+    message = ("the drafting table validates with this commit's YAML" if status == "valid"
+               else "the drafting table does not validate with this commit's YAML")
+    return {"status": status, "message": message, "warnings": warnings, "validation": output,
+            "action": action, "files": files}
+
+
+def preview(repo_root: Path, repository: str, table: Path, commit: str = "0" * 40, run: Run = default_run,
+            module_path: str | None = None, kind: str | None = None) -> Dict[str, Any]:
+    """Apply this commit's YAML to a scratch copy of the drafting table as receive would, then validate it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        workspace = Path(tmp) / "table"
+        shutil.copytree(table, workspace, ignore=shutil.ignore_patterns(".git"))
+        try:
+            applied = _apply_preview_payload(workspace, repo_root, repository, commit, module_path, kind)
+        except sdp_sync.SyncError as exc:
+            return {"status": "rejected", "message": str(exc), "validation": ""}
+        return _validate_preview_workspace(
+            workspace, run, applied["warnings"], applied["files"], applied["action"],
+        )
+
+
+def preview_all_registrations(repo_root: Path, repository: str, table: Path, commit: str = "0" * 40,
+                              run: Run = default_run) -> Dict[str, Any]:
+    """Preview every active registration for this repository, then validate the combined scratch table."""
+    try:
+        registrations = sdp_sync._active_registrations(table, repository)
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "rejected", "message": f"cannot read the drafting table registrations for {repository}: {exc}",
+                "validation": ""}
+    if not registrations:
+        return {"status": "rejected", "message": f"no active registration for {repository}", "validation": ""}
+    product = next((item for item in registrations if not module_sync.is_module_registration(item)), None)
+    modules = [item for item in registrations if module_sync.is_module_registration(item)]
+    with tempfile.TemporaryDirectory() as tmp:
+        workspace = Path(tmp) / "table"
+        shutil.copytree(table, workspace, ignore=shutil.ignore_patterns(".git"))
+        warnings: List[str] = []
+        files: List[str] = []
+        action = "upsert"
+        try:
+            if product is not None:
+                applied = _apply_preview_payload(workspace, repo_root, repository, commit, None, None)
+                warnings.extend(applied["warnings"])
+                files.extend(applied["files"])
+                action = applied["action"]
+            for registration in modules:
+                module_path = module_sync.manifest_path(registration)
+                kind = module_sync.registration_kind(registration)
+                applied = _apply_preview_payload(
+                    workspace, repo_root, repository, commit, module_path, kind,
+                )
+                warnings.extend(applied["warnings"])
+                files.extend(applied["files"])
+                action = applied["action"]
+        except sdp_sync.SyncError as exc:
+            return {"status": "rejected", "message": str(exc), "validation": ""}
+        return _validate_preview_workspace(workspace, run, warnings, sorted(set(files)), action)
 
 
 # --------------------------------------------------------------------------- yaml pull request
@@ -309,11 +460,62 @@ def main(argv: Optional[List[str]] = None, run: Run = default_run) -> int:
     v.add_argument("--repository", required=True)
     v.add_argument("--table", type=Path, required=True, help="a checkout of the drafting table (only copied)")
     v.add_argument("--commit", default="0" * 40)
+    v.add_argument("--module-path", help="module .draft folder; omit for the root product sync")
+    v.add_argument("--kind", choices=module_sync.MODULE_KINDS, help="module kind when --module-path is set")
+    v.add_argument("--all-registrations", action="store_true",
+                   help="preview every active registration for this repository")
     v.add_argument("--summary")
+    o = sub.add_parser("orphans", help="warn about module cache folders that no registration matches")
+    o.add_argument("--workspace", type=Path, default=Path("."))
+    o.add_argument("--summary")
+    h = sub.add_parser("handover-drift", help="warn when a handed-over central definition differs from its synced copy")
+    h.add_argument("--workspace", type=Path, default=Path("."))
+    h.add_argument("--base", default="", help="git commit before the change under review")
+    h.add_argument("--summary")
     args = parser.parse_args(argv)
     try:
+        if args.command == "handover-drift":
+            previous = None
+            base = (args.base or "").strip()
+            if not base:
+                print(
+                    "handover-drift skipped: --base is empty; pass the pull request base commit or HEAD~1",
+                    file=sys.stderr,
+                )
+                previous = {}
+            else:
+                previous = _previous_centrals(args.workspace, base, run)
+                if previous is None:
+                    print(
+                        f"cannot read --base {base}; DRIFT is reported only when that commit is available",
+                        file=sys.stderr,
+                    )
+                    previous = {}
+            warnings = module_sync.handover_drift_warnings(args.workspace, previous)
+            for text in warnings:
+                print(text)
+            _append(args.summary, "## DRAFT handover drift\n\n" + ("\n".join(warnings) or "None.") + "\n")
+            return 0
+        if args.command == "orphans":
+            warnings = []
+            for folder in module_sync.orphaned_module_cache_dirs(args.workspace):
+                text = f"WARNING orphaned module cache {folder.relative_to(args.workspace).as_posix()} has no registration"
+                warnings.append(text)
+                print(text)
+            _append(args.summary, "## DRAFT orphaned module caches\n\n" + ("\n".join(warnings) or "None.") + "\n")
+            return 0
         if args.command == "preview":
-            result = preview(args.repo_root, args.repository, args.table, args.commit, run)
+            if args.all_registrations:
+                if args.module_path or args.kind:
+                    raise CiError("--all-registrations cannot be combined with --module-path or --kind")
+                result = preview_all_registrations(
+                    args.repo_root, args.repository, args.table, args.commit, run,
+                )
+            else:
+                result = preview(
+                    args.repo_root, args.repository, args.table, args.commit, run,
+                    module_path=args.module_path, kind=args.kind,
+                )
             print(result["message"])
             for warning in result.get("warnings") or []:
                 print(f"::warning title=DRAFT preview::{warning}")

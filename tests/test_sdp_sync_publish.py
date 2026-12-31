@@ -55,6 +55,10 @@ class FakeRunner:
             return done(self.status)
         if args[:3] == ["git", "rev-parse", "HEAD"]:
             return done(OUR + "\n")
+        if args[:2] == ["git", "rev-parse"] and "--verify" in args:
+            return done(returncode=1)
+        if args[:2] == ["git", "fetch"]:
+            return done(returncode=1)
         if args[:2] == ["git", "ls-remote"]:
             return done(f"{OUR if self.remote_tip is None else self.remote_tip}\t{args[-1]}\n")
         if args[:3] == ["gh", "pr", "view"]:
@@ -262,7 +266,8 @@ class PublishTests(unittest.TestCase):
         run = FakeRunner(status("?? .draft/framework/tools/__pycache__/sdp_sync.cpython-311.pyc"))
         outcome = sdp_sync.publish(RESULT, "main", run)
         self.assertEqual(outcome["status"], "unchanged")
-        self.assertEqual([c[:2] for c in run.calls], [["git", "status"]])
+        self.assertEqual(run.calls[0][:2], ["git", "status"])
+        self.assertEqual(run.commands("git push"), [])
 
 
 class AutoMergeTests(unittest.TestCase):
@@ -277,21 +282,17 @@ class AutoMergeTests(unittest.TestCase):
         self.assertEqual(sdp_sync.publish(RESULT, "main", run)["autoMerge"], "off")
         self.assertEqual(run.commands("gh pr merge"), [])
 
-    def test_a_change_outside_the_product_cache_is_never_auto_merged(self) -> None:
+    def test_a_change_outside_the_product_cache_is_never_published(self) -> None:
         for extra in (" M catalog/engineering/systems/x.yaml", "?? .draft/external_sdps/example-org__payroll-service/sdp.yaml",
                       " M .draft/workspace.yaml", " M .github/workflows/x.yml"):
             with self.subTest(extra):
                 run = FakeRunner(CACHE_ONLY + status(extra))
-                outcome = sdp_sync.publish(RESULT, "main", run, auto_merge=True)
-                self.assertFalse(outcome["confined"])
-                self.assertIn("outside the product's cache folder", outcome["autoMerge"])
+                with self.assertRaises(sdp_sync.SyncError) as caught:
+                    sdp_sync.publish(RESULT, "main", run, auto_merge=True)
+                self.assertIn("outside the repository cache folder", str(caught.exception))
+                self.assertEqual(run.commands("git commit"), [])
+                self.assertEqual(run.commands("git push"), [])
                 self.assertEqual(run.commands("gh pr merge"), [])
-                self.assertIn("Confined to the product's cache folder: no", run.bodies[0])
-
-    def test_an_update_that_leaves_the_cache_turns_earlier_auto_merge_off(self) -> None:
-        run = FakeRunner(CACHE_ONLY + status(" M catalog/x.yaml"), open_prs=[{"number": 7, "url": "https://github.com/o/r/pull/7"}])
-        sdp_sync.publish(RESULT, "main", run, auto_merge=True)
-        self.assertEqual(run.commands("gh pr merge"), [["gh", "pr", "merge", "7", "--disable-auto"]])
 
     def test_only_regenerated_indexes_do_not_count_as_confined(self) -> None:
         self.assertFalse(sdp_sync.is_confined(["docs/assets/draft-indexes.json"], PRODUCT, REPOSITORY))

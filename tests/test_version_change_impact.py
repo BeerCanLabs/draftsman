@@ -80,6 +80,9 @@ class VersionChangeImpactTests(unittest.TestCase):
     def orders_path(self) -> Path:
         return self.workspace / ".draft" / "external_sdps" / "example__orders" / "sdp.yaml"
 
+    def storefront_path(self) -> Path:
+        return self.workspace / ".draft" / "external_sdps" / "example__storefront" / "sdp.yaml"
+
     def load_yaml(self, path: Path) -> dict:
         return yaml.safe_load(path.read_text(encoding="utf-8"))
 
@@ -366,6 +369,33 @@ class VersionChangeImpactTests(unittest.TestCase):
         )
         gateway["serviceRole"] = "definition"
         self.assertTrue(version_change_impact.is_impact_definition(gateway))
+
+    def test_unpinned_storefront_citation_follows_the_current_definition(self) -> None:
+        warning = (
+            "[Storefront] Update requirementImplementation for Example Product Requirements / "
+            "encryption-at-rest because mechanism 'deploymentConfiguration' does not resolve against the object"
+        )
+        incomplete = run_validate(self.workspace)
+        self.assertEqual(incomplete.returncode, 0, incomplete.stdout + incomplete.stderr)
+        self.assertNotIn(warning, incomplete.stdout + incomplete.stderr)
+        page = next(
+            item for item in browser_payload(self.workspace, Path(self._tmp.name) / "storefront" / "index.html")["objects"]
+            if item["uid"] == "01JEXAMP00-SD03"
+        )["productPage"]
+        self.assertEqual(self.example_rows(page)["encryption-at-rest"]["status"], "Met by PostgreSQL Database 3.0.0")
+
+        storefront = self.load_yaml(self.storefront_path())
+        self.assertNotIn("serviceUses", storefront)
+        storefront["catalogStatus"] = "complete"
+        self.write_yaml(self.storefront_path(), storefront)
+        complete = run_validate(self.workspace)
+        combined = complete.stdout + complete.stderr
+        self.assertNotIn(warning, combined)
+        complete_page = next(
+            item for item in browser_payload(self.workspace, Path(self._tmp.name) / "storefront-complete" / "index.html")["objects"]
+            if item["uid"] == "01JEXAMP00-SD03"
+        )["productPage"]
+        self.assertEqual(self.example_rows(complete_page)["encryption-at-rest"]["status"], "Met by PostgreSQL Database 3.0.0")
 
     def test_docs_state_list_only_and_no_notices(self) -> None:
         docs = (REPO_ROOT / "framework" / "docs" / "deployment-patterns.md").read_text(encoding="utf-8")

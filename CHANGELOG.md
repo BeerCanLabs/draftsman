@@ -1,9 +1,56 @@
+## Unreleased
+
+### Compatibility Impact
+
+- A payload without `modulePath` is still the root product sync. Existing root product registrations keep working after the drafting table refreshes its installed workflows. The 1.31 update requires drafting tables to refresh `.github/workflows/draft-sdp-receiver.yml` and `draft-validate.yml` from the current templates (`python3 .draft/framework/tools/sync_templates.py --workspace .`), because receive now lists the open sync pull request and needs `GH_TOKEN`. A framework refresh vendors `.draft/framework/` and does not rewrite `.github/workflows/`. Unpinned and correctly pinned `deploymentConfiguration` evidence keeps resolving. A product marked complete whose `deploymentConfiguration` evidence cites an unconsumed definition, a pinned setup that does not provide the requirement capability, or an invalid pin needs a catalog edit: incomplete products warn, and complete products fail.
+
+### Added
+
+- Optional `kind` on `product_registration`: `product` (default), `service_definition`, or `reference_architecture`. A module registration is identified by repository plus `sdpManifest.path`, the module `.draft` folder. Several registrations may share one repository when those paths differ.
+- Module sync packs only `<module>/.draft/definition.yaml` or `<path>/.draft/reference-architecture.yaml`, stores it in its own cache folder, and keeps `deploymentPattern`, setups, requirement satisfactions, `definitionVersion`, changelog, and `lifecycleStatus` as written.
+- The sync payload gains optional `modulePath`. The sender workflow plans product and module payloads on push, `workflow_dispatch`, and a 15-minute schedule.
+- `team_ci.py orphans` warns about a module cache folder that no registration matches. Orphaned folders are not loaded.
+- Optional `handover.uids` on a module registration records that the registration now owns one centrally written uid. An empty list is a validation error.
+- Handover of a centrally written service definition or reference architecture to its module registration. The uid, changelog history, and consumers stay the same. The first sync stores the module copy, which then takes precedence; the central file stays in place. A differing first copy is stored with a `HANDOVER` warning.
+- `team_ci.py handover-drift` warns `DRIFT` when a change edits or deletes the kept central file of a handed-over uid so that it differs from the synced copy.
+
+### Changed
+
+- A product upsert or delete replaces or removes only that product's `sdp.yaml` and `catalog/` files. Module cache folders in the same repository stay.
+- Receive replaces the repository cache with the cache on an open `draft-sync/<owner>__<name>` pull request before applying a payload, so a later module sync keeps an earlier unmerged module, a module delete stays deleted, and a dropped product catalog file stays dropped. A closed leftover sync branch is not loaded. When a delete makes the working tree match the default branch, publish force-pushes the default branch onto that open sync branch. GitHub may close the pull request; the next receive then starts from `main`.
+- The sender sends each planned payload and waits for its result before sending the next. An oversized module fails that module only.
+- A root product payload for a repository that has only module registrations is refused with `no product registration for <owner>/<name>`.
+- After a handover sync, validation, the browser, diagrams, and `draft impact` load the module copy. The kept central file is not loaded as a second object.
+- An explicit module delete after handover keeps ownership. The uid stays unavailable and the central file does not become effective again.
+- Receive checks handover ownership against the cache from an open sync pull request, the same way module uid ownership does.
+- A uid may be handed over to only one registration. Receive refuses a second registration that lists or syncs that uid.
+
+### Fixed
+
+- A synced definition is treated as a service definition because it declares `serviceRole: definition`. Its cache folder is not a service definitions folder.
+- Deleting the last unmerged module or product cache updates the open sync branch, and a later sibling sync does not restore a module the open pull request already deleted.
+- The receiver publishes only when a payload adds no new validation failures. It compares failures on the default branch with the open sync pull request cache overlaid against failures after receive, including multiline `validate.py` errors. Pre-existing failures do not block. A delete may add dangling references to the released uid; the sync pull request reports those. Publish commits only that repository's cache folder and the regenerated indexes, and fails if any other path changed.
+- `team_ci.py preview` can pack a module registration with `--module-path`.
+- Team CI preview (`team_ci.py preview --all-registrations`) previews every active registration for the repository. The root product is previewed only when a product registration exists, and each module is previewed with its `modulePath` and kind. A module-only repository therefore passes preview, so the sync job can run. Default drift paths include `**/.draft/definition.yaml` and `**/.draft/reference-architecture.yaml`.
+- Removing a handover record after a sync leaves the kept central file valid. The last synced copy stays effective.
+- `team_ci.py handover-drift --base` reports DRIFT only when the change under review edits or deletes the kept central file. The drafting-table validation workflow fetches the history that comparison needs.
+- The receiver publishes an accepted handover delete even though the kept central file still names the uid, and publishes the first handover sync when dropped history introduces one of the three `serviceUses pins version` failures for that uid (not recorded, newer than the current version, or no `definitionVersion`). Setup-pin, type, and other new failures still block publish. The sync pull request reports the allowed failures.
+- `deploymentConfiguration.ref` evidence resolves only when the product consumes that definition and the current or pinned setup provides the requirement capability. A missing pin follows the current definition.
+- Schema `serviceRole` descriptions match the default `effective_service_role` behavior, including unmarked objects in `catalog/shared-services/` when workspace paths are absent.
+- The receiver gate compares validation failures as a multiset and keeps unprefixed `validate.py` failure lines instead of dropping them.
+- After a handover delete, only dangling references to the removed uid are rewritten to the owning-registration message.
+- Drafting-table validation on `workflow_dispatch` uses `HEAD~1` (or skips drift with a note) so an empty pull-request base does not print a false `DRIFT`.
+- When receive cannot list the open sync pull request and `GH_TOKEN` and `GITHUB_TOKEN` are unset, the error says so and tells the operator to refresh the receiver workflow with `sync_templates.py` or add `GH_TOKEN` to the receive step. Receive still fails closed.
+
+### Migration Notes
+
+- After refreshing the framework, drafting tables re-run `python3 .draft/framework/tools/sync_templates.py --workspace .` so `.github/workflows/draft-sdp-receiver.yml` and `draft-validate.yml` match the current templates. Receive lists the open sync pull request and needs `GH_TOKEN` on that step. A framework refresh does not rewrite `.github/workflows/`. Product registrations and payloads without `modulePath` keep the root product sync once those workflows are current. A product marked complete whose `deploymentConfiguration` evidence cites an unconsumed definition, a pinned setup that does not provide the requirement capability, or an invalid pin needs a catalog edit so that evidence names a consumed definition whose current or pinned setup provides the capability. To sync a module, a Draft Admin writes a module registration, the module keeps its manifest in its own `.draft` folder, and the repository installs the updated sync workflow. To hand a centrally written definition to its module, record `handover.uids` on that registration, copy the definition's version history into the module manifest, and leave the central file in place. Repositories that use the team CI workflow should refresh that workflow so preview covers every active registration. A repository that overrides `draftPaths` in `.draft/ci.yaml` must add the module globs `**/.draft/definition.yaml` and `**/.draft/reference-architecture.yaml` itself.
+
 ## 1.30.0 - 2026-12-31
 
 ### Compatibility Impact
 
-- Backward compatible. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. Service definitions may omit `lifecycleStatus`. A v1.29.0 product file without `serviceUses` validates unchanged. Optional `serviceUses` is checked only when present. No forced migration.
-- D51 now treats unmarked objects in the default `shared-services` folder as definitions. Adopters may see new `relationship-definition-endpoint` findings; run `validate.py` and refresh the baseline or mark `serviceRole`.
+- Backward compatible for catalog objects. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. Service definitions may omit `lifecycleStatus`. A v1.29.0 product file without `serviceUses` validates unchanged. Optional `serviceUses` is checked only when present. Catalog files need no rewrite. After a framework refresh, unmarked objects in the default `shared-services` folder are treated as definitions, so existing relationships that use those objects as endpoints may be reported as `relationship-definition-endpoint`; run `validate.py --write-baseline` so those existing uses stay baseline warnings, or mark `serviceRole`.
 
 ### Added
 
@@ -51,7 +98,7 @@
 
 ### Migration Notes
 
-- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition and add `serviceUses` on a product to pin a consumed definition version and setup. When publishing a new definition version, copy the replaced version's setups and requirement satisfactions into its changelog entry if products may remain pinned to it, run `draft impact`, and notify consuming owners through the team's own channels. Existing definitions without those fields continue to validate. After refresh, run `validate.py --write-baseline` if existing relationships on unmarked objects in the default `shared-services` folder are reported as `relationship-definition-endpoint`; those existing uses stay baseline warnings.
+- Catalog files need no rewrite. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition and add `serviceUses` on a product to pin a consumed definition version and setup. When publishing a new definition version, copy the replaced version's setups and requirement satisfactions into its changelog entry if products may remain pinned to it, run `draft impact`, and notify consuming owners through the team's own channels. Existing definitions without those fields continue to validate. After refresh, run `validate.py --write-baseline` if existing relationships on unmarked objects in the default `shared-services` folder are reported as `relationship-definition-endpoint`; those existing uses stay baseline warnings.
 
 ## 1.29.0 - 2026-12-30
 

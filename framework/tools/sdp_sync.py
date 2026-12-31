@@ -15,8 +15,11 @@ that same number. A registration that omits ``repository.id`` still matches by n
 Usage:
     python3 sdp_sync.py pack --repo-root . --repository OWNER/NAME --commit SHA --ref refs/heads/main \
         --central-repository CENTRAL_OWNER/CENTRAL_NAME --output payload.json
+    python3 sdp_sync.py gate --workspace . --payload "$GITHUB_EVENT_PATH" --baseline sdp-sync-baseline.json
     python3 sdp_sync.py receive --workspace . --payload "$GITHUB_EVENT_PATH" --central-repository CENTRAL_OWNER/CENTRAL_NAME \
         --result sdp-sync-result.json
+    python3 sdp_sync.py gate --workspace . --result sdp-sync-result.json --baseline sdp-sync-baseline.json \
+        --validate-log validate.log
     python3 sdp_sync.py publish --workspace . --result sdp-sync-result.json --base main [--auto-merge true]
     python3 sdp_sync.py merge --workspace . --repository OWNER/NAME --base main --sha SHA --head draft-sync/owner__name \
         [--auto-merge true]
@@ -47,6 +50,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -54,6 +58,7 @@ from typing import Any
 
 import yaml
 
+import module_sync
 import registration_policy
 from uid_utils import UID_PATTERN_TEXT
 
@@ -67,7 +72,7 @@ CACHE_ROOT = Path(".draft") / "external_sdps"
 ACTIONS = ("upsert", "delete")
 _REPOSITORY = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
 _COMMIT = re.compile(r"^[0-9a-f]{7,64}$")
-_CORRELATION = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
+_CORRELATION = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
 _UID = re.compile(UID_PATTERN_TEXT)
 _GITHUB_URL = re.compile(
     r"^(?:https?://(?:www\.)?github\.com/|ssh://git@github\.com/|git@github\.com:)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", re.IGNORECASE
@@ -95,28 +100,53 @@ class SyncError(Exception):
 
 
 def pack(repo_root: Path, repository: str, commit: str, ref: str, correlation_id: str | None = None,
-         oidc_token: str | None = None) -> dict[str, Any]:
+         oidc_token: str | None = None, module_path: str | None = None, kind: str | None = None,
+         action: str | None = None) -> dict[str, Any]:
     """Build the client_payload for a product repository: .draft/sdp.yaml plus the YAML under .draft/catalog/.
 
     A missing .draft/sdp.yaml packs a delete, which removes everything the central workspace caches for the
     product; .draft/catalog/ is not sent without an SDP.
+
+    With ``module_path``, pack only that module's manifest (definition.yaml or reference-architecture.yaml).
     """
     check_repository(repository)
-    sdp = repo_root / SDP_PATH
     files: dict[str, str] = {}
-    action = "delete"
-    if sdp.is_file():
-        files = product_files(repo_root)
-        action = "upsert"
+    packed_action = "delete"
+    if module_path:
+        problem = module_sync.path_problem(module_path)
+        if problem:
+            raise SyncError(problem)
+        module_kind = kind or module_sync.KIND_SERVICE_DEFINITION
+        if module_kind not in module_sync.MODULE_KINDS:
+            raise SyncError(f"kind {module_kind!r} is not a module kind")
+        manifest = module_sync.module_manifest_repo_path(module_path, module_kind)
+        source = repo_root / manifest
+        if action == "delete" or not source.is_file():
+            packed_action = "delete"
+        else:
+            packed_action = "upsert"
+            if source.is_symlink() or any(part.is_symlink() for part in source.parents if repo_root in part.parents or part == repo_root):
+                raise SyncError(f"refusing {manifest}: synced files cannot be symbolic links")
+            try:
+                files[manifest] = source.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                raise SyncError(f"cannot read {manifest}: {exc.__class__.__name__}") from None
+    else:
+        sdp = repo_root / SDP_PATH
+        if sdp.is_file():
+            files = product_files(repo_root)
+            packed_action = "upsert"
     payload = {
         "format": PAYLOAD_FORMAT,
         "repository": repository,
         "commit": commit,
         "ref": ref,
-        "action": action,
+        "action": packed_action,
         "correlationId": correlation_id or uuid.uuid4().hex,
         "files": files,
     }
+    if module_path:
+        payload["modulePath"] = module_path
     if oidc_token is not None:
         payload["oidcToken"] = oidc_token
     check_size(payload)
@@ -257,10 +287,20 @@ def check_payload(payload: dict[str, Any]) -> None:
     files = payload.get("files")
     if not isinstance(files, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
         raise SyncError("the payload's files must map each path to its text")
-    if payload["action"] == "upsert" and SDP_PATH not in files:
-        raise SyncError(f"an upsert must include {SDP_PATH}")
-    if payload["action"] == "delete" and files:
-        raise SyncError("a delete carries no files")
+    if "modulePath" in payload:
+        module_path = payload.get("modulePath")
+        if not isinstance(module_path, str) or not module_path:
+            raise SyncError("modulePath must be a non-empty string")
+        if payload["action"] == "delete" and files:
+            raise SyncError("a delete carries no files")
+        if payload["action"] == "upsert" and len(files) != 1:
+            key = next(iter(files), "")
+            raise SyncError(f"refusing path {key!r}: a module upsert sends exactly one file")
+    else:
+        if payload["action"] == "upsert" and SDP_PATH not in files:
+            raise SyncError(f"an upsert must include {SDP_PATH}")
+        if payload["action"] == "delete" and files:
+            raise SyncError("a delete carries no files")
     if "oidcToken" not in payload:
         raise SyncError("the payload carries no OIDC token; update the product repository's sync workflow to the current template "
                         "(its job needs 'permissions: id-token: write')")
@@ -532,8 +572,7 @@ def _read_objects(root: Path) -> list[tuple[Path, dict[str, Any]]]:
             for doc in _read_file(path)]
 
 
-def find_registration(workspace: Path, repository: str) -> dict[str, Any]:
-    """The one ProductRegistration in the central catalog whose repository.url is this repository."""
+def _github_registrations(workspace: Path, repository: str) -> list[dict[str, Any]]:
     wanted = repository.lower()
     matches = []
     for _, obj in _read_objects(workspace / "catalog"):
@@ -544,16 +583,44 @@ def find_registration(workspace: Path, repository: str) -> dict[str, Any]:
             continue
         if normalize_github_url(repo.get("url")) == wanted:
             matches.append(obj)
-    if not matches:
+    return matches
+
+
+def find_registration(workspace: Path, repository: str, module_path: str | None = None) -> dict[str, Any]:
+    """The ProductRegistration for this repository, or for this repository plus module .draft path."""
+    matches = _github_registrations(workspace, repository)
+    if module_path is not None:
+        found = [
+            obj for obj in matches
+            if module_sync.is_module_registration(obj) and module_sync.manifest_path(obj) == module_path
+        ]
+        if not found:
+            raise SyncError(f"no registration for {repository} modulePath {module_path}")
+        if len(found) > 1:
+            uids = ", ".join(sorted(str(m.get("uid")) for m in found))
+            raise SyncError(f"several registrations name {repository} modulePath {module_path} ({uids})")
+        return found[0]
+    products = [obj for obj in matches if not module_sync.is_module_registration(obj)]
+    if not products:
+        if matches:
+            raise SyncError(f"no product registration for {repository}")
         raise SyncError(f"no ProductRegistration in catalog/ has repository.url https://github.com/{repository}; "
                         "a Draft Admin registers the product before it can sync")
-    if len(matches) > 1:
-        uids = ", ".join(sorted(str(m.get("uid")) for m in matches))
+    if len(products) > 1:
+        uids = ", ".join(sorted(str(m.get("uid")) for m in products))
         raise SyncError(f"several ProductRegistrations name https://github.com/{repository} ({uids}); a Draft Admin must keep one")
-    return matches[0]
+    return products[0]
 
 
-def uid_owners(workspace: Path, own_slug: str, own_legacy: Path) -> dict[str, str]:
+def _module_owner_name(workspace: Path, slug: str, folder: str) -> str | None:
+    claimed = module_sync.claimed_module_folders(workspace)
+    registration = claimed.get((slug, folder))
+    if registration:
+        return str(registration.get("name") or registration.get("uid"))
+    return None
+
+
+def uid_owners(workspace: Path, own_slug: str, own_legacy: Path, own_module_folder: str | None = None) -> dict[str, str]:
     """UID -> who owns it: 'the central catalog' or another product's cache folder. The product's own cache is skipped."""
     owners: dict[str, str] = {}
     for _, obj in _read_objects(workspace / "catalog"):
@@ -561,17 +628,36 @@ def uid_owners(workspace: Path, own_slug: str, own_legacy: Path) -> dict[str, st
             owners.setdefault(str(obj["uid"]), "the central catalog")
     cache = workspace / CACHE_ROOT
     for path, obj in _read_objects(cache):
-        relative = path.relative_to(cache)
-        if relative.parts[0] == own_slug or path == own_legacy:
+        if not module_sync.cache_file_is_loaded(path, workspace):
             continue
+        relative = path.relative_to(cache)
+        if path == own_legacy:
+            continue
+        if relative.parts[0] == own_slug:
+            if own_module_folder is None and (len(relative.parts) == 1 or relative.parts[1] == "catalog" or relative.name == "sdp.yaml"):
+                continue
+            if own_module_folder is not None and len(relative.parts) > 1 and relative.parts[1] == own_module_folder:
+                continue
         if obj.get("uid"):
-            owners.setdefault(str(obj["uid"]), f"another product ({relative.parts[0].removesuffix('.yaml')})")
+            folder = relative.parts[1] if len(relative.parts) > 2 else ""
+            module_name = _module_owner_name(workspace, relative.parts[0], folder) if folder and folder != "catalog" else None
+            if module_name:
+                owners.setdefault(str(obj["uid"]), f'registration "{module_name}"')
+            else:
+                owners.setdefault(str(obj["uid"]), f"another product ({relative.parts[0].removesuffix('.yaml')})")
+    for uid, name in module_sync.handover_owner_names(workspace).items():
+        current = owners.get(uid)
+        if current in (None, "the central catalog"):
+            owners[uid] = f'registration "{name}"'
+    for uid, held in module_sync.held_module_uids(workspace).items():
+        owners.setdefault(uid, f'registration "{held.get("name") or held.get("uid")}"')
     return owners
 
 
-def check_ownership(workspace: Path, repository: str, objects: dict[str, dict[str, Any]]) -> None:
+def check_ownership(workspace: Path, repository: str, objects: dict[str, dict[str, Any]],
+                    own_module_folder: str | None = None) -> None:
     """Only product-owned types, each with a UID nobody else owns, speaking only for the product's own objects."""
-    owners = uid_owners(workspace, product_slug(repository), legacy_flat_file(workspace, repository))
+    owners = uid_owners(workspace, product_slug(repository), legacy_flat_file(workspace, repository), own_module_folder)
     seen: dict[str, str] = {}
     for path, obj in objects.items():
         kind = obj.get("type")
@@ -584,7 +670,10 @@ def check_ownership(workspace: Path, repository: str, objects: dict[str, dict[st
             raise SyncError(f"{path}: uid {uid} is also used by {seen[uid]}")
         seen[uid] = path
         if uid in owners:
-            raise SyncError(f"{path}: uid {uid} is already owned by {owners[uid]}; a product may only sync objects it owns")
+            owner = owners[uid]
+            if owner.startswith('registration "'):
+                raise SyncError(f"{path}: uid {uid} is owned by {owner}")
+            raise SyncError(f"{path}: uid {uid} is already owned by {owner}; a product may only sync objects it owns")
     own = set(seen)
     for path, obj in objects.items():
         claims = {
@@ -611,24 +700,38 @@ def referenced_uids(data: Any, refs: set[str]) -> set[str]:
     return refs
 
 
-def known_uids(workspace: Path, own_slug: str, own_legacy: Path) -> set[str]:
+def known_uids(workspace: Path, own_slug: str, own_legacy: Path, own_module_folder: str | None = None) -> set[str]:
     """UIDs validate.py can resolve in this workspace (framework and provider configurations, catalog/, community,
     other products' caches), leaving out this product's own previous snapshot, which the sync replaces."""
     import validate  # the receiver's framework copy; imported here so the sender needs only this file and uid_utils
 
     cache = (workspace / CACHE_ROOT).resolve()
     own_folder, legacy = cache / own_slug, own_legacy.resolve()
+    own_module = (own_folder / own_module_folder).resolve() if own_module_folder else None
     uids: set[str] = set()
     for root in validate.workspace_yaml_roots(workspace.resolve()):
         for path in validate.discover_yaml_files(root):
             resolved = path.resolve()
-            if resolved == legacy or own_folder == resolved or own_folder in resolved.parents:
+            if not module_sync.cache_file_is_loaded(path, workspace):
                 continue
+            if resolved == legacy:
+                continue
+            if module_sync.is_superseded_central_file(path, workspace):
+                continue
+            if own_module is not None:
+                if own_module == resolved or own_module in resolved.parents:
+                    continue
+            elif own_folder == resolved or own_folder in resolved.parents:
+                # Product snapshot: skip sdp.yaml and catalog/, keep sibling module folders.
+                relative = resolved.relative_to(own_folder)
+                if relative.as_posix() == "sdp.yaml" or relative.parts[:1] == ("catalog",):
+                    continue
             uids.update(str(doc["uid"]) for doc in _read_file(path) if doc.get("uid"))
     return uids
 
 
-def check_references(workspace: Path, repository: str, objects: dict[str, dict[str, Any]]) -> None:
+def check_references(workspace: Path, repository: str, objects: dict[str, dict[str, Any]],
+                     own_module_folder: str | None = None) -> None:
     """Every UID a synced object references is defined by the sync itself or already resolves in the workspace."""
     own = {str(obj.get("uid")) for obj in objects.values() if obj.get("uid")}
     known: set[str] | None = None
@@ -638,7 +741,7 @@ def check_references(workspace: Path, repository: str, objects: dict[str, dict[s
         if not refs:
             continue
         if known is None:
-            known = known_uids(workspace, product_slug(repository), legacy_flat_file(workspace, repository))
+            known = known_uids(workspace, product_slug(repository), legacy_flat_file(workspace, repository), own_module_folder)
         missing = sorted(refs - known)
         if missing:
             unresolved.append(f"{path} references {', '.join(missing)}")
@@ -660,29 +763,42 @@ def receive(workspace: Path, payload: dict[str, Any], *, central_repository: str
     registration: dict[str, Any] = {}
     verified = False
     identity_warnings: list[str] = []
+    module_folder = None
+    targets: dict[PurePosixPath, str] = {}
     try:
         audience = audience_for(central_repository)
         check_payload(payload)
         repository = payload["repository"]
         slug = product_slug(repository)
+        overlay_open_sync_cache(workspace, repository)
         claims = verify_oidc_token(payload["oidcToken"], audience, fetch_github_jwks if keys is None else keys, now)
-        registration = find_registration(workspace, repository)
+        module_path = payload.get("modulePath") if "modulePath" in payload else None
+        registration = find_registration(workspace, repository, module_path if isinstance(module_path, str) else None)
         check_identity(claims, payload, registration)
         # The token is signed for this repository name. A pin mismatch is a registration
         # constraint on that verified sender, so the product run is told the reason.
         verified = True
         identity_warnings = check_repository_pin(claims, payload, registration)
         identity_warnings += check_registration_status(workspace, registration)
-        targets: dict[PurePosixPath, str] = {}
         objects: dict[str, dict[str, Any]] = {}
-        for source_path, text in sorted(payload["files"].items()):
-            target = cache_path(source_path)
-            if target in targets:
-                raise SyncError(f"two files map to {target}")
-            objects[source_path] = parse_object(source_path, text)
-            targets[target] = text
-        check_ownership(workspace, repository, objects)
-        check_references(workspace, repository, objects)
+        if isinstance(module_path, str):
+            module_folder = module_sync.cache_folder_name(module_path)
+            check_module_files(payload, registration)
+            if payload["action"] == "upsert":
+                source_path, text = next(iter(payload["files"].items()))
+                objects[source_path] = parse_module_object(source_path, text, module_sync.registration_kind(registration))
+                targets[PurePosixPath(module_sync.module_manifest_name(module_sync.registration_kind(registration)))] = text
+                check_module_ownership(workspace, repository, objects, module_folder, registration)
+                check_references(workspace, repository, objects, module_folder)
+        else:
+            for source_path, text in sorted(payload["files"].items()):
+                target = cache_path(source_path)
+                if target in targets:
+                    raise SyncError(f"two files map to {target}")
+                objects[source_path] = parse_object(source_path, text)
+                targets[target] = text
+            check_ownership(workspace, repository, objects)
+            check_references(workspace, repository, objects)
     except SyncError as exc:
         return Result("rejected", str(exc), repository=str(payload.get("repository") or ""),
                       action=str(payload.get("action") or ""), correlation_id=str(payload.get("correlationId") or ""),
@@ -693,9 +809,66 @@ def receive(workspace: Path, payload: dict[str, Any], *, central_repository: str
     result = Result("accepted", "", repository=repository, product=slug, action=payload["action"],
                     correlation_id=payload["correlationId"], commit=payload["commit"], registration=str(registration.get("uid") or ""),
                     identity_verified=True, warnings=identity_warnings)
+    if module_folder:
+        module_dir = folder / module_folder
+        if payload["action"] == "delete":
+            cached_uid = module_sync.cached_module_uid(workspace, registration)
+            already_removed = module_sync.removed_module_uid(workspace, registration)
+            keep_ownership = bool(cached_uid and module_sync.handover_uid(registration) == cached_uid)
+            if already_removed and not cached_uid:
+                result.message = f"nothing cached for {repository} modulePath {payload['modulePath']}"
+            else:
+                if module_dir.exists():
+                    result.removed = sorted(rel(workspace, p) for p in module_dir.rglob("*") if p.is_file())
+                    shutil.rmtree(module_dir)
+                if keep_ownership and cached_uid:
+                    marker = module_sync.write_removed_marker(workspace, registration, cached_uid)
+                    result.written.append(rel(workspace, marker))
+                    result.removed = sorted(set(result.removed) - set(result.written))
+                    result.message = (
+                        f"removed the cached module for {repository} modulePath {payload['modulePath']}; "
+                        f"{cached_uid} stays owned by registration \"{registration.get('name')}\""
+                    )
+                else:
+                    if folder.exists() and not any(folder.iterdir()):
+                        folder.rmdir()
+                    result.message = (
+                        f"removed the cached module for {repository} modulePath {payload['modulePath']}"
+                        if result.removed else f"nothing cached for {repository} modulePath {payload['modulePath']}"
+                    )
+        else:
+            first_handover = module_sync.first_sync_after_handover(workspace, registration)
+            synced = next(iter(objects.values()), {})
+            if module_dir.exists():
+                result.removed = sorted(rel(workspace, p) for p in module_dir.rglob("*") if p.is_file())
+                shutil.rmtree(module_dir)
+            for target, text in targets.items():
+                destination = module_dir / Path(*target.parts)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_text(text, encoding="utf-8", newline="")
+                result.written.append(rel(workspace, destination))
+            result.removed = sorted(set(result.removed) - set(result.written))
+            result.message = (
+                f"stored {len(result.written)} file(s) at .draft/external_sdps/{slug}/{module_folder}/"
+            )
+            if first_handover:
+                warning = module_sync.handover_content_warning(workspace, registration, synced)
+                if warning:
+                    result.warnings.append(warning)
+        if result.warnings:
+            result.message += " Warning: " + " ".join(result.warnings)
+        return result
+
+    # Product upsert or delete replaces only sdp.yaml and catalog/, never a module folder.
     if folder.exists():
-        result.removed = sorted(rel(workspace, p) for p in folder.rglob("*") if p.is_file())
-        shutil.rmtree(folder)
+        for child in list(folder.iterdir()):
+            if child.name == "sdp.yaml" or child.name == "catalog":
+                if child.is_file():
+                    result.removed.append(rel(workspace, child))
+                    child.unlink()
+                elif child.is_dir():
+                    result.removed.extend(sorted(rel(workspace, p) for p in child.rglob("*") if p.is_file()))
+                    shutil.rmtree(child)
     legacy = legacy_flat_file(workspace, repository)
     if legacy.is_file():
         legacy.unlink()
@@ -705,6 +878,8 @@ def receive(workspace: Path, payload: dict[str, Any], *, central_repository: str
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(text, encoding="utf-8", newline="")
         result.written.append(rel(workspace, destination))
+    if folder.exists() and not any(folder.iterdir()):
+        folder.rmdir()
     result.removed = sorted(set(result.removed) - set(result.written))
     if payload["action"] == "delete":
         result.message = f"removed the cached SDP for {repository}" if result.removed else f"nothing cached for {repository}"
@@ -713,6 +888,71 @@ def receive(workspace: Path, payload: dict[str, Any], *, central_repository: str
     if result.warnings:
         result.message += " Warning: " + " ".join(result.warnings)
     return result
+
+
+def check_module_files(payload: Mapping[str, Any], registration: Mapping[str, Any]) -> None:
+    module_path = str(payload["modulePath"])
+    kind = module_sync.registration_kind(registration)
+    expected = module_sync.module_manifest_repo_path(module_path, kind)
+    if payload["action"] == "delete":
+        return
+    files = payload["files"]
+    if expected not in files:
+        key = next(iter(files), "")
+        raise SyncError(f"refusing path {key!r}: expected {expected}")
+    if len(files) != 1:
+        extra = next(key for key in files if key != expected)
+        raise SyncError(f"refusing path {extra!r}: expected {expected}")
+
+
+def parse_module_object(path: str, text: str, kind: str) -> dict[str, Any]:
+    noun = "reference architecture" if kind == module_sync.KIND_REFERENCE_ARCHITECTURE else "service definition"
+    try:
+        data = module_sync.parse_single_mapping(path, text, noun)
+    except ValueError as exc:
+        raise SyncError(str(exc)) from None
+    refusal = (
+        module_sync.reference_architecture_refusal(path, data)
+        if kind == module_sync.KIND_REFERENCE_ARCHITECTURE
+        else module_sync.definition_refusal(path, data)
+    )
+    if refusal:
+        raise SyncError(refusal)
+    return data
+
+
+def check_module_ownership(workspace: Path, repository: str, objects: dict[str, dict[str, Any]],
+                           own_module_folder: str, registration: Mapping[str, Any] | None = None) -> None:
+    owners = uid_owners(workspace, product_slug(repository), legacy_flat_file(workspace, repository), own_module_folder)
+    registration = registration or {}
+    handover = module_sync.handover_uid(registration)
+    name = str(registration.get("name") or registration.get("uid") or "")
+    for path, obj in objects.items():
+        uid = str(obj.get("uid") or "")
+        if handover and uid != handover:
+            raise SyncError(
+                f"{path}: uid {uid} does not match the handover uid {handover} of registration \"{name}\""
+            )
+        expected = f'registration "{name}"' if name else ""
+        other = module_sync.other_registration_owner(workspace, uid, registration)
+        if other:
+            raise SyncError(f'uid {uid} is owned by registration "{other}"')
+        if handover and uid == handover:
+            owner = owners.get(uid)
+            if owner and owner not in ("the central catalog", expected):
+                if owner.startswith('registration "'):
+                    raise SyncError(f"uid {uid} is owned by {owner}")
+                raise SyncError(f"{path}: uid {uid} is already owned by {owner}")
+            continue
+        if uid in owners:
+            owner = owners[uid]
+            if expected and owner == expected:
+                continue
+            if owner == "the central catalog":
+                raise SyncError(f"{path}: uid {uid} is already owned by the central catalog")
+            if owner.startswith('registration "'):
+                raise SyncError(f"uid {uid} is owned by {owner}")
+            raise SyncError(f"{path}: uid {uid} is already owned by {owner}")
 
 
 def rel(workspace: Path, path: Path) -> str:
@@ -781,6 +1021,13 @@ def is_confined(paths: list[str], product: str, repository: str) -> bool:
     return bool(in_cache) and all(p in in_cache or p in DERIVED_PATHS for p in paths)
 
 
+def stray_publish_paths(paths: list[str], product: str, repository: str) -> list[str]:
+    """Changed paths publish must not commit: anything outside this repository's cache and the regenerated indexes."""
+    folder = f"{CACHE_ROOT.as_posix()}/{product}/"
+    legacy = f"{CACHE_ROOT.as_posix()}/{repository.replace('/', '_')}.yaml"
+    return [path for path in paths if not (path.startswith(folder) or path == legacy or path in DERIVED_PATHS)]
+
+
 def _pr_body(result: Mapping[str, Any], paths: list[str], confined: bool) -> str:
     listed = "\n".join(f"- `{p}`" for p in paths[:200]) + ("\n- ..." if len(paths) > 200 else "")
     return (
@@ -795,8 +1042,117 @@ def _pr_body(result: Mapping[str, Any], paths: list[str], confined: bool) -> str
     )
 
 
+def overlay_open_sync_cache(workspace: Path, repository: str, run: Runner | None = None) -> None:
+    """Load the cache from an open sync pull request before receive applies this payload.
+
+    The receiver checks out the default branch, so an earlier module or product file that is
+    published and not merged is not on disk yet. The repository cache folder is replaced with
+    the open pull request's cache, including files that pull request already deleted, so receive
+    replace, delete, and check ownership against the cache that publish will keep.
+    A closed or leftover draft-sync branch is ignored. A failed pull-request list is an error.
+    """
+    if not (workspace / ".git").exists():
+        return
+    run = run or subprocess_runner(workspace)
+    branch = SYNC_BRANCH_PREFIX + product_slug(repository)
+    listed = run(["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number", "--limit", "1"])
+    if listed.returncode != 0:
+        detail = (listed.stderr or listed.stdout or "").strip().splitlines()
+        message = "cannot list the open sync pull request" + (f": {detail[-1]}" if detail else "")
+        if not (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")):
+            message += (
+                ". GH_TOKEN and GITHUB_TOKEN are unset. Refresh the receiver workflow with "
+                "python3 .draft/framework/tools/sync_templates.py --workspace ., or add GH_TOKEN "
+                "to the receive step"
+            )
+        raise SyncError(message)
+    try:
+        pulls = json.loads(listed.stdout or "[]")
+    except ValueError:
+        raise SyncError("cannot list the open sync pull request: gh pr list did not return JSON") from None
+    if not pulls:
+        return
+    fetched = run(["git", "fetch", "origin", branch])
+    if fetched.returncode != 0:
+        detail = (fetched.stderr or fetched.stdout or "").strip().splitlines()
+        raise SyncError(
+            f"cannot fetch the open sync branch {branch}"
+            + (f": {detail[-1]}" if detail else "")
+        )
+    slug = product_slug(repository)
+    cache = f"{CACHE_ROOT.as_posix()}/{slug}"
+    legacy = f"{CACHE_ROOT.as_posix()}/{repository.replace('/', '_')}.yaml"
+    # Replace the whole repository cache with the open pull request. Checking out
+    # only paths that still exist on that branch would leave a file that main
+    # still has and the open pull request already deleted.
+    cache_dir = workspace / cache
+    legacy_path = workspace / legacy
+    if cache_dir.is_dir():
+        shutil.rmtree(cache_dir)
+    elif cache_dir.exists() or cache_dir.is_symlink():
+        cache_dir.unlink()
+    if legacy_path.is_file() or legacy_path.is_symlink():
+        legacy_path.unlink()
+    files = run(["git", "ls-tree", "-r", "--name-only", f"origin/{branch}", "--", cache, legacy])
+    if files.returncode != 0:
+        detail = (files.stderr or files.stdout or "").strip().splitlines()
+        raise SyncError(
+            f"cannot read the open sync branch {branch}"
+            + (f": {detail[-1]}" if detail else "")
+        )
+    for path in (files.stdout or "").splitlines():
+        if path:
+            checked = run(["git", "checkout", f"origin/{branch}", "--", path])
+            if checked.returncode != 0:
+                detail = (checked.stderr or checked.stdout or "").strip().splitlines()
+                raise SyncError(
+                    f"cannot load {path} from the open sync branch"
+                    + (f": {detail[-1]}" if detail else "")
+                )
+    # Leave the index matching the default-branch checkout. The working tree keeps
+    # the open pull request's cache, so later steps do not see staged AD entries.
+    run(["git", "reset", "-q", "HEAD", "--", cache, legacy])
+
+
+def _publish_base_onto_open_sync(result: Mapping[str, Any], base: str, run: Runner, branch: str,
+                                outcome: dict[str, Any]) -> dict[str, Any]:
+    """Force-push the default branch onto an open sync branch when receive left the tree matching base.
+
+    GitHub may close that pull request when its head matches the base. The next receive then starts from main.
+    """
+    listed = json.loads(_ok(run, ["gh", "pr", "list", "--head", branch, "--base", base, "--state", "open",
+                                  "--json", "number,url", "--limit", "1"], "gh pr list") or "[]")
+    if not listed:
+        return outcome
+    fetched = run(["git", "fetch", "origin", branch])
+    if fetched.returncode != 0:
+        return outcome
+    differs = run(["git", "diff", "--quiet", base, f"origin/{branch}"])
+    if differs.returncode == 0:
+        return outcome
+    _ok(run, ["git", "reset", "--hard", base], "git reset")
+    _ok(run, ["git", "checkout", "-B", branch], "git checkout")
+    outcome.update(status="published", changed=[], confined=True)
+    title = f"DRAFT sync: {result.get('repository')} at {str(result.get('commit') or '')[:12]}"
+    ours = _commit_sha(_ok(run, ["git", "rev-parse", "HEAD"], "git rev-parse"), "the default-branch commit")
+    _push_sync_branch(run, branch)
+    number, url = int(listed[0]["number"]), str(listed[0]["url"])
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as handle:
+        handle.write(_pr_body(result, [], True))
+        body_file = handle.name
+    try:
+        _ok(run, ["gh", "pr", "edit", str(number), "--title", title, "--body-file", body_file], "gh pr edit")
+    finally:
+        Path(body_file).unlink(missing_ok=True)
+    outcome["pullRequest"] = {"number": number, "url": url}
+    outcome["pullRequestAction"] = "updated"
+    outcome["head"] = ours
+    outcome["autoMerge"] = "off"
+    return outcome
+
+
 def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool = False,
-            validate_workflow: str | None = None) -> dict[str, Any]:
+            validate_workflow: str | None = None, workspace: Path | None = None) -> dict[str, Any]:
     """Commit the receiver's changes to draft-sync/<product> and open or update its pull request against base."""
     if result.get("status") != "accepted":
         raise SyncError("only an accepted sync can be published")
@@ -811,16 +1167,39 @@ def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool 
     outcome: dict[str, Any] = {"status": "unchanged", "branch": branch, "base": base, "changed": [], "confined": False,
                                "pullRequest": None, "autoMerge": "off"}
     paths = changed_paths(run)
+    stray = stray_publish_paths(paths, product, repository)
+    if stray:
+        raise SyncError("publish refuses paths outside the repository cache folder: " + ", ".join(stray))
     if not paths:
-        return outcome
+        # Overlay unstages, so a delete that restores the default-branch tree can
+        # leave a clean status while the open sync branch still has the deleted files.
+        return _publish_base_onto_open_sync(result, base, run, branch, outcome)
     confined = is_confined(paths, product, repository)
     outcome.update(changed=paths, confined=confined, status="published")
     title = f"DRAFT sync: {repository} at {commit[:12]}"
     _ok(run, ["git", "checkout", "-B", branch], "git checkout")
     _ok(run, ["git", "add", "-A", "--", *paths], "git add")
-    _ok(run, ["git", "-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}", "commit", "--no-verify", "-m", title,
-              "-m", f"correlation id {result.get('correlationId')}"], "git commit")
+    committed = run(["git", "-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}", "commit", "--no-verify", "-m", title,
+                     "-m", f"correlation id {result.get('correlationId')}"])
+    if committed.returncode != 0:
+        detail = f"{committed.stderr or ''}\n{committed.stdout or ''}"
+        if "nothing to commit" not in detail:
+            lines = detail.strip().splitlines()
+            raise SyncError(f"git commit failed (exit {committed.returncode}){': ' + lines[-1] if lines else ''}")
+        # Receive overlaid the open sync cache, then a delete made the working tree match the
+        # default branch again. The open sync branch still has the deleted files. Force-push the
+        # default branch onto that sync branch so the deleted files are gone. GitHub may close
+        # the pull request when its head matches the base; the next receive then starts from main.
+        listed = json.loads(_ok(run, ["gh", "pr", "list", "--head", branch, "--base", base, "--state", "open",
+                                      "--json", "number,url", "--limit", "1"], "gh pr list") or "[]")
+        if not listed:
+            outcome.update(status="unchanged", changed=[], confined=False)
+            return outcome
+        _ok(run, ["git", "reset", "--hard", base], "git reset")
+        _ok(run, ["git", "checkout", "-B", branch], "git checkout")
     # The branch is the receiver's own: each sync is a fresh snapshot on top of the default branch.
+    # Receive first overlays the cache from an open sync pull request, so this snapshot keeps
+    # unmerged sibling modules and still drops files this sync removed.
     ours = _commit_sha(_ok(run, ["git", "rev-parse", "HEAD"], "git rev-parse"), "the commit that was just created")
     _push_sync_branch(run, branch)
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as handle:
@@ -1388,22 +1767,207 @@ def result_path(repository: str, correlation_id: str) -> str:
     return f"results/{product_slug(repository)}/{correlation_id}.json"
 
 
-def validation_failures(log: str, workspace: Path | None = None, product: str = "") -> list[str]:
-    """The 'Validation failures:' lines from validate.py output, this product's cache first, paths made relative."""
-    lines: list[str] = []
-    inside = False
-    for line in log.splitlines():
-        if line.strip() == "Validation failures:":
-            inside = True
-        elif inside and line.startswith("- "):
-            lines.append(line[2:])
-        elif inside and line.strip():
-            break  # the next section ("Validation warnings:")
+_YAML_POSITION = re.compile(r"line \d+, column \d+")
+_FAILURE_SECTION_END = re.compile(r"^(Validation warnings:|NOTE |Validated )")
+
+
+def normalize_validation_failure(text: str, workspace: Path | None = None) -> str:
+    """One comparable failure: relative paths, collapsed whitespace, and no PyYAML line/column positions."""
     if workspace is not None:
-        prefix = str(workspace.resolve()) + "/"
-        lines = [line.replace(prefix, "") for line in lines]
+        prefix = str(workspace.resolve())
+        text = text.replace(prefix + "/", "").replace(prefix, "")
+    text = _YAML_POSITION.sub("", text)
+    return " ".join(text.split())
+
+
+def validation_failures(log: str, workspace: Path | None = None, product: str = "") -> list[str]:
+    """The 'Validation failures:' entries from validate.py output, this product's cache first.
+
+    A failure starts with '- ' and may continue on later lines, as YAML parse errors do.
+    Each entry is normalized so a shifted pre-existing parse error compares equal.
+    """
+    lines: list[str] = []
+    current: list[str] | None = None
+    inside = False
+
+    def flush() -> None:
+        nonlocal current
+        if current is not None:
+            lines.append(normalize_validation_failure(" ".join(current), workspace))
+            current = None
+
+    for line in log.splitlines():
+        stripped = line.strip()
+        if stripped == "Validation failures:":
+            flush()
+            inside = True
+            continue
+        if not inside:
+            continue
+        if _FAILURE_SECTION_END.match(stripped):
+            break
+        if line.startswith("- "):
+            flush()
+            current = [line[2:]]
+        elif current is not None and stripped:
+            current.append(stripped)
+        elif stripped:
+            # Fail closed: a failures-section line without the '- ' prefix is still a failure.
+            lines.append(normalize_validation_failure(stripped, workspace))
+    flush()
     mine = f"{CACHE_ROOT.as_posix()}/{product}/" if product else None
     return sorted(lines, key=lambda line: 0 if mine and mine in line else 1)
+
+
+def failure_mentions_uid(line: str, uid: str) -> bool:
+    """True when the failure names this uid as a whole token, not as a substring of another token."""
+    return re.search(rf"(?<![0-9A-Za-z]){re.escape(uid)}(?![0-9A-Za-z])", line) is not None
+
+
+def run_workspace_validation(workspace: Path) -> tuple[int, str, list[str]]:
+    """Run validate.py on this workspace and return the exit code, the log, and the normalized failure lines."""
+    validate = Path(__file__).resolve().parent / "validate.py"
+    proc = subprocess.run(
+        [sys.executable, str(validate), "--workspace", str(workspace)],
+        cwd=workspace, capture_output=True, text=True, check=False,
+    )
+    log = (proc.stdout or "") + (proc.stderr or "")
+    return proc.returncode, log, validation_failures(log, workspace)
+
+
+def workspace_uids(workspace: Path) -> set[str]:
+    """UIDs of objects the workspace currently loads, used to see which uid a delete made unavailable.
+
+    A kept central file that a module cache or removal marker has superseded is not loaded,
+    so a handover delete still counts that uid as unavailable even though the central file stays.
+    """
+    found: set[str] = set()
+    files = [
+        path for path in workspace.rglob("*.yaml")
+        if ".git" not in path.parts and "__pycache__" not in path.parts
+    ]
+    for path in module_sync.filter_loaded_workspace_files(files, workspace):
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("uid"), str) and _UID.fullmatch(data["uid"]):
+            found.add(data["uid"])
+    return found
+
+
+def record_validation_baseline(workspace: Path, payload: Mapping[str, Any], baseline: Path,
+                               run: Runner | None = None) -> dict[str, Any]:
+    """Overlay the open sync cache and record validation failures before receive applies this payload."""
+    repository = check_repository(payload.get("repository"))
+    overlay_open_sync_cache(workspace, repository, run)
+    code, _log, failures = run_workspace_validation(workspace)
+    if code != 0 and not failures:
+        raise SyncError("validate.py failed before receive and did not report validation failures")
+    recorded: dict[str, Any] = {
+        "repository": repository,
+        "failures": failures,
+        "uids": sorted(workspace_uids(workspace)),
+    }
+    module_path = payload.get("modulePath")
+    if isinstance(module_path, str) and module_path:
+        try:
+            registration = find_registration(workspace, repository, module_path)
+        except SyncError:
+            registration = {}
+        handover = module_sync.handover_uid(registration)
+        if handover:
+            recorded["handoverUid"] = handover
+            recorded["handoverRegistration"] = str(registration.get("uid") or "")
+            recorded["modulePath"] = module_path
+            recorded["handoverAlreadyCached"] = bool(
+                module_sync.cached_module_uid(workspace, registration)
+                or module_sync.removed_module_uid(workspace, registration)
+            )
+    baseline.write_text(json.dumps(recorded, indent=2) + "\n", encoding="utf-8")
+    return recorded
+
+
+_FIRST_HANDOVER_PIN_SHAPES = (
+    re.compile(r"serviceUses pins version \S+ that is not recorded on .+ \(([^)]+)\)$"),
+    re.compile(r"serviceUses pins version \S+ newer than .+ \(([^)]+)\) current version \S+$"),
+    re.compile(r"serviceUses pins version \S+ but .+ \(([^)]+)\) has no definitionVersion$"),
+)
+
+
+def first_handover_pin_failure(line: str, uid: str) -> bool:
+    """True for one of the three serviceUses version-pin failures whose parenthesized uid is this handover uid.
+
+    Setup-pin failures are not included: the same text appears when history was dropped and when
+    the module copy removed the setup, so those failures still block publish.
+    """
+    for pattern in _FIRST_HANDOVER_PIN_SHAPES:
+        match = pattern.search(line)
+        if match and match.group(1) == uid:
+            return True
+    return False
+
+
+def first_handover_sync(workspace: Path, result: Mapping[str, Any], baseline: Mapping[str, Any]) -> str | None:
+    """Handover uid when this result is the first accepted sync of that same registration."""
+    handover = str(baseline.get("handoverUid") or "")
+    module_path = str(baseline.get("modulePath") or "")
+    registration_uid = str(baseline.get("handoverRegistration") or "")
+    if not handover or not module_path or baseline.get("handoverAlreadyCached"):
+        return None
+    if str(result.get("repository") or "") != str(baseline.get("repository") or ""):
+        return None
+    if str(result.get("registration") or "") != registration_uid:
+        return None
+    try:
+        registration = find_registration(workspace, str(result.get("repository") or ""), module_path)
+    except SyncError:
+        return None
+    if str(registration.get("uid") or "") != registration_uid:
+        return None
+    if module_sync.handover_uid(registration) != handover:
+        return None
+    if module_sync.cached_module_uid(workspace, registration) != handover:
+        return None
+    return handover
+
+
+def gate_after_receive(workspace: Path, result: Mapping[str, Any], baseline_path: Path,
+                       validate_log: Path | None = None) -> list[str]:
+    """Allow publish when this payload adds no new validation failures.
+
+    Pre-existing failures never block. A delete may add dangling references to a uid it released
+    or, after handover, made unavailable; those are what the sync pull request is meant to report.
+    The first sync after handover may add serviceUses version-pin failures when the module copy
+    drops recorded history; that sync is accepted, and the pull request reports those failures.
+    Setup-pin, type, ownership, and any other new failure still block publish.
+    """
+    if result.get("status") != "accepted":
+        raise SyncError("only an accepted sync is gated")
+    try:
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SyncError(f"cannot read the validation baseline: {exc.__class__.__name__}") from None
+    if not isinstance(baseline, dict):
+        raise SyncError("the validation baseline is not a JSON object")
+    before = Counter(str(item) for item in baseline.get("failures") or [] if item)
+    before_uids = {str(item) for item in baseline.get("uids") or [] if item}
+    code, log, after_failures = run_workspace_validation(workspace)
+    if validate_log is not None:
+        validate_log.write_text(log, encoding="utf-8")
+    if code != 0 and not after_failures:
+        raise SyncError("validate.py failed after receive and did not report validation failures")
+    introduced = sorted((Counter(after_failures) - before).elements())
+    if result.get("action") == "delete":
+        released = before_uids - workspace_uids(workspace)
+        introduced = [line for line in introduced if not any(failure_mentions_uid(line, uid) for uid in released)]
+    elif result.get("action") == "upsert":
+        handover = first_handover_sync(workspace, result, baseline)
+        if handover:
+            introduced = [line for line in introduced if not first_handover_pin_failure(line, handover)]
+    if introduced:
+        raise SyncError("this sync introduces validation failures:\n" + "\n".join(f"- {line}" for line in introduced))
+    return after_failures
 
 
 def final_outcome(result: Mapping[str, Any] | None, payload: Mapping[str, Any] | None, job_status: str,
@@ -1558,6 +2122,143 @@ def await_result(repository: str, correlation_id: str, fetch: Callable[[str], by
         sleep(interval)
 
 
+# --------------------------------------------------------------------------- sender plan
+
+
+WORKFLOW_FILE_NAMES = (
+    ".github/workflows/draft-sync.yml",
+    ".github/workflows/draft.yml",
+    ".github/workflows/product-repo-sync.yml",
+)
+
+
+def _active_registrations(table: Path, repository: str) -> list[dict[str, Any]]:
+    found = []
+    for registration in _github_registrations(table, repository):
+        try:
+            check_registration_status(table, registration)
+        except SyncError:
+            continue
+        found.append(registration)
+    return found
+
+
+def _cached_bytes(path: Path) -> bytes | None:
+    if not path.is_file():
+        return None
+    return path.read_bytes()
+
+
+def _manifest_bytes(repo_root: Path, relative: str) -> bytes | None:
+    path = repo_root / relative
+    if not path.is_file():
+        return None
+    return path.read_bytes()
+
+
+def plan_sync(repo_root: Path, repository: str, table: Path | None, event: str,
+              changed: list[str] | None = None, workflow_changed: bool = False) -> dict[str, Any]:
+    """Which payloads this sender run packs. Used by the workflow and by tests."""
+    check_repository(repository)
+    changed = [item.replace("\\", "/") for item in (changed or [])]
+    readable = True
+    registrations: list[dict[str, Any]] = []
+    if table is None or not table.exists():
+        readable = False
+    else:
+        try:
+            registrations = _active_registrations(table, repository)
+        except Exception:
+            readable = False
+    payloads: list[dict[str, Any]] = []
+    fail_after = None
+    if not readable:
+        product_paths = {SDP_PATH, *WORKFLOW_FILE_NAMES}
+        product_changed = event == "push" and (
+            any(path == SDP_PATH or path.startswith(".draft/catalog/") for path in changed)
+            or workflow_changed
+        )
+        # Today's workflow sends the product payload on a push that changes the product YAML.
+        if event == "push" and product_changed:
+            payloads.append({"kind": "product", "action": "upsert" if (repo_root / SDP_PATH).is_file() else "delete"})
+        elif event == "dispatch" and (repo_root / SDP_PATH).is_file():
+            payloads.append({"kind": "product", "action": "upsert"})
+        fail_after = f"cannot read the drafting table registrations for {repository}"
+        return {"registrationsReadable": False, "payloads": payloads, "failAfter": fail_after}
+
+    slug = product_slug(repository)
+    product = next((item for item in registrations if not module_sync.is_module_registration(item)), None)
+    modules = [item for item in registrations if module_sync.is_module_registration(item)]
+
+    def product_cached() -> bool:
+        return bool(table and (table / CACHE_ROOT / slug / "sdp.yaml").is_file())
+
+    def module_cached(registration: Mapping[str, Any]) -> Path | None:
+        path = module_sync.manifest_path(registration)
+        if not path or table is None:
+            return None
+        kind = module_sync.registration_kind(registration)
+        cached = module_sync.module_cache_file(table, slug, path, kind)
+        return cached if cached.is_file() else None
+
+    def add_product(action: str) -> None:
+        payloads.append({"kind": "product", "action": action})
+
+    def add_module(registration: Mapping[str, Any], action: str) -> None:
+        payloads.append({
+            "kind": module_sync.registration_kind(registration),
+            "modulePath": module_sync.manifest_path(registration),
+            "action": action,
+            "name": registration.get("name"),
+        })
+
+    send_all_uncached = event == "dispatch" or (event == "push" and workflow_changed)
+
+    if product:
+        product_manifest_changed = any(path == SDP_PATH or path.startswith(".draft/catalog/") for path in changed)
+        product_deleted = event == "push" and SDP_PATH in changed and not (repo_root / SDP_PATH).is_file()
+        if event == "dispatch" and (repo_root / SDP_PATH).is_file():
+            add_product("upsert")
+        elif event == "schedule" and (repo_root / SDP_PATH).is_file() and not product_cached():
+            add_product("upsert")
+        elif event == "push" and product_deleted:
+            add_product("delete")
+        elif event == "push" and product_manifest_changed and (repo_root / SDP_PATH).is_file():
+            add_product("upsert")
+        elif send_all_uncached and (repo_root / SDP_PATH).is_file() and not product_cached():
+            add_product("upsert")
+
+    for registration in modules:
+        module_path = module_sync.manifest_path(registration) or ""
+        kind = module_sync.registration_kind(registration)
+        manifest = module_sync.module_manifest_repo_path(module_path, kind)
+        exists = (repo_root / manifest).is_file()
+        cached = module_cached(registration)
+        deleted_in_push = event == "push" and manifest in changed and not exists
+        changed_in_push = event == "push" and manifest in changed and exists
+        if event == "schedule":
+            if not exists:
+                continue
+            current = _manifest_bytes(repo_root, manifest)
+            cached_bytes = _cached_bytes(cached) if cached else None
+            if cached_bytes is None or cached_bytes != current:
+                add_module(registration, "upsert")
+            continue
+        if event == "dispatch":
+            if exists:
+                add_module(registration, "upsert")
+            continue
+        # push
+        if deleted_in_push:
+            add_module(registration, "delete")
+        elif changed_in_push:
+            add_module(registration, "upsert")
+        elif send_all_uncached and exists and cached is None:
+            add_module(registration, "upsert")
+
+    return {"registrationsReadable": True, "payloads": payloads, "failAfter": None}
+
+
 # --------------------------------------------------------------------------- CLI
 
 
@@ -1571,7 +2272,33 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ref", required=True)
     p.add_argument("--correlation-id")
     p.add_argument("--central-repository", help="owner/name of the central workspace; attaches a GitHub Actions OIDC token for it")
+    p.add_argument("--module-path", help="module .draft folder; packs that module's manifest instead of the product SDP")
+    p.add_argument("--kind", choices=module_sync.MODULE_KINDS, help="module kind when packing --module-path")
+    p.add_argument("--action", choices=ACTIONS, help="force upsert or delete when packing a module")
     p.add_argument("--output", type=Path, required=True)
+    plan = sub.add_parser("plan", help="List the payloads this sender run should pack.")
+    plan.add_argument("--repo-root", type=Path, default=Path("."))
+    plan.add_argument("--repository", required=True)
+    plan.add_argument("--table", type=Path, help="drafting table checkout; omit when it cannot be read")
+    plan.add_argument("--event", required=True, choices=("push", "dispatch", "schedule"))
+    plan.add_argument("--changed", type=Path, help="file of changed repository paths, one per line")
+    plan.add_argument("--workflow-changed", action="store_true")
+    plan.add_argument("--output", type=Path, required=True)
+    packed = sub.add_parser("pack-plan", help="Pack every payload a plan listed.")
+    packed.add_argument("--repo-root", type=Path, default=Path("."))
+    packed.add_argument("--repository", required=True)
+    packed.add_argument("--commit", required=True)
+    packed.add_argument("--ref", required=True)
+    packed.add_argument("--correlation-id", required=True)
+    packed.add_argument("--central-repository")
+    packed.add_argument("--plan", type=Path, required=True)
+    packed.add_argument("--output-dir", type=Path, required=True)
+    g = sub.add_parser("gate", help="Record validation failures before receive, or compare them after receive.")
+    g.add_argument("--workspace", type=Path, default=Path("."))
+    g.add_argument("--payload", type=Path, help="payload JSON, or a GitHub event file; records the baseline before receive")
+    g.add_argument("--result", type=Path, help="the result file receive wrote; compares failures after receive")
+    g.add_argument("--baseline", type=Path, required=True, help="baseline JSON written before receive and read after it")
+    g.add_argument("--validate-log", type=Path, help="write the post-receive validate.py log here")
     r = sub.add_parser("receive", help="Store a payload in the central workspace.")
     r.add_argument("--workspace", type=Path, default=Path("."))
     r.add_argument("--payload", type=Path, required=True, help="payload JSON, or a GitHub event file with client_payload")
@@ -1627,6 +2354,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"sdp_sync merge: {outcome['status']}: {outcome.get('message', '')}")
         return 0
 
+    if args.command == "gate":
+        return _gate_cli(args)
     if args.command == "report":
         return _report_cli(args)
     if args.command == "await-result":
@@ -1640,7 +2369,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         try:
             outcome = publish(result, args.base, subprocess_runner(args.workspace), auto_merge=args.auto_merge == "true",
-                              validate_workflow=args.validate_workflow)
+                              validate_workflow=args.validate_workflow, workspace=args.workspace)
         except SyncError as exc:
             outcome = {"status": "failed", "message": str(exc)}
         result["publish"] = outcome
@@ -1656,12 +2385,61 @@ def main(argv: list[str] | None = None) -> int:
         try:
             check_repository(args.repository)
             token = request_oidc_token(audience_for(args.central_repository)) if args.central_repository else None
-            payload = pack(args.repo_root, args.repository, args.commit, args.ref, args.correlation_id, oidc_token=token)
+            payload = pack(args.repo_root, args.repository, args.commit, args.ref, args.correlation_id, oidc_token=token,
+                           module_path=args.module_path, kind=args.kind, action=args.action)
         except SyncError as exc:
             print(f"sdp_sync pack: {exc}", file=sys.stderr)
             return 1
         args.output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"packed {payload['action']} for {payload['repository']} ({len(payload['files'])} file(s)), correlation id {payload['correlationId']}")
+        return 0
+
+    if args.command == "plan":
+        changed = []
+        if args.changed and args.changed.is_file():
+            changed = [line.strip() for line in args.changed.read_text(encoding="utf-8").splitlines() if line.strip()]
+        table = args.table if args.table and args.table.exists() else None
+        result = plan_sync(args.repo_root, args.repository, table, args.event, changed, args.workflow_changed)
+        args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        print(f"planned {len(result['payloads'])} payload(s)")
+        if result.get("failAfter"):
+            print(result["failAfter"], file=sys.stderr)
+        return 0
+
+    if args.command == "pack-plan":
+        try:
+            plan = json.loads(args.plan.read_text(encoding="utf-8"))
+            args.output_dir.mkdir(parents=True, exist_ok=True)
+            token = request_oidc_token(audience_for(args.central_repository)) if args.central_repository else None
+        except (OSError, ValueError, SyncError) as exc:
+            print(f"sdp_sync pack-plan: {exc}", file=sys.stderr)
+            return 1
+        packed = 0
+        failures: list[str] = []
+        for index, item in enumerate(plan.get("payloads") or []):
+            module_path = item.get("modulePath")
+            correlation = args.correlation_id
+            if module_path:
+                correlation = f"{args.correlation_id}-{module_sync.cache_folder_name(module_path)}"
+            try:
+                payload = pack(
+                    args.repo_root, args.repository, args.commit, args.ref, correlation, oidc_token=token,
+                    module_path=module_path, kind=item.get("kind") if module_path else None,
+                    action=item.get("action"),
+                )
+            except SyncError as exc:
+                label = f"modulePath {module_path}" if module_path else "the root product"
+                failures.append(f"{label}: {exc}")
+                print(f"sdp_sync pack-plan: {label}: {exc}", file=sys.stderr)
+                continue
+            stem = f"{packed:02d}"
+            (args.output_dir / f"{stem}.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            (args.output_dir / f"{stem}.id").write_text(correlation + "\n", encoding="utf-8")
+            packed += 1
+        print(f"packed {packed} payload(s)")
+        if failures:
+            (args.output_dir / "pack-failures.txt").write_text("\n".join(failures) + "\n", encoding="utf-8")
+            return 1
         return 0
 
     try:
@@ -1694,6 +2472,28 @@ def _append(path: Path | None, text: str) -> None:
     if path:
         with path.open("a", encoding="utf-8") as handle:
             handle.write(text)
+
+
+def _gate_cli(args: argparse.Namespace) -> int:
+    try:
+        if bool(args.payload) == bool(args.result):
+            raise SyncError("gate needs exactly one of --payload (before receive) or --result (after receive)")
+        if args.payload:
+            recorded = record_validation_baseline(args.workspace, load_payload(args.payload), args.baseline)
+            print(f"sdp_sync gate: recorded {len(recorded['failures'])} baseline failure(s)")
+            return 0
+        try:
+            result = json.loads(args.result.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise SyncError(f"cannot read the result file: {exc.__class__.__name__}") from None
+        if not isinstance(result, dict):
+            raise SyncError("the result file is not a JSON object")
+        remaining = gate_after_receive(args.workspace, result, args.baseline, args.validate_log)
+        print(f"sdp_sync gate: publish allowed ({len(remaining)} remaining failure(s), none introduced by this sync)")
+        return 0
+    except SyncError as exc:
+        print(f"sdp_sync gate: {exc}", file=sys.stderr)
+        return 1
 
 
 def _report_cli(args: argparse.Namespace) -> int:

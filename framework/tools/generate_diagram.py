@@ -4336,7 +4336,15 @@ def write_layout(workspace: Path, model: Model, source: dict[str, list[dict[str,
     sdp_uid = str(model.sdp.get("uid", ""))
     sdp_file: Path | None = None
     for root in workspace_yaml_roots(workspace):
-        for path in discover_yaml_files(root):
+        files = discover_yaml_files(root)
+        cache = workspace / ".draft" / "external_sdps"
+        catalog = workspace / "catalog"
+        if (cache.exists() and root.resolve() == cache.resolve()) or (
+            catalog.exists() and root.resolve() == catalog.resolve()
+        ):
+            import module_sync
+            files = module_sync.filter_loaded_workspace_files(files, workspace)
+        for path in files:
             try:
                 docs = _yaml_docs(path)
             except Exception:

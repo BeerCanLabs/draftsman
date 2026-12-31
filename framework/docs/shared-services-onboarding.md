@@ -19,7 +19,7 @@ timestamp: 2026-06-12T21:06:02-07:00
 
 As a Shared Services representative, you are accountable for the **service definitions** of the architecture catalog. You define the approved infrastructure platforms, database systems, networks, and third-party vendor software that Engineering product teams reference in their application models.
 
-A service definition (formerly shared service) describes a reusable service that products instantiate, such as a runtime, data store, network service or host. The default folder remains `catalog/shared-services/`, and the owner role remains `shared-services`.
+A service definition (formerly shared service) describes a reusable service that products instantiate, such as a runtime, data store, network service or host. The default folder remains `catalog/shared-services/`, and the owner role remains `shared-services`. A team that keeps a definition next to its module code registers that module in the drafting table and syncs `<module>/.draft/definition.yaml`. The synced copy declares `serviceRole: definition` and keeps its pattern, setups, requirement satisfactions, `definitionVersion` and changelog. See [Decentralized SDPs & Product Registration](decentralized-sdp-setup.md).
 
 Service definitions comprise four core object types inside `catalog/shared-services/`:
 1. **Host** (`hosts/`): Represents a standard operating platform combining an operating system, compute substrate, and base capabilities.

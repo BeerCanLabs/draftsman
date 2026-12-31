@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout Workspace
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -31,3 +33,20 @@ jobs:
 
       - name: Validate Workspace
         run: python3 .draft/framework/tools/validate.py --workspace .
+
+      - name: Warn about orphaned module caches
+        run: python3 .draft/framework/tools/team_ci.py orphans --workspace .
+
+      - name: Warn about handed-over definition drift
+        env:
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base="$PULL_REQUEST_BASE"
+          if [ -z "$base" ]; then
+            base=$(git rev-parse --verify HEAD~1 2>/dev/null || true)
+          fi
+          if [ -z "$base" ]; then
+            echo "handover-drift skipped: no pull request base and no HEAD~1"
+          else
+            python3 .draft/framework/tools/team_ci.py handover-drift --workspace . --base "$base"
+          fi

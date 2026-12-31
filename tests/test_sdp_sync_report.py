@@ -79,6 +79,85 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(outcome["details"], [f".draft/external_sdps/{PRODUCT}/sdp.yaml: Add required field 'name'",
                                               "catalog/other.yaml: a central problem"])
 
+    def test_multiline_validation_failures_keep_later_errors_and_drop_yaml_positions(self) -> None:
+        log = """Validation failures:
+- /ws/catalog/aaa-broken.yaml: failed to parse YAML (while parsing a flow sequence
+  in "/ws/catalog/aaa-broken.yaml", line 1, column 6
+expected ',' or ']', but got ':'
+  in "/ws/catalog/aaa-broken.yaml", line 2, column 4)
+- /ws/.draft/external_sdps/example/modules__postgres/definition.yaml: ERROR definitionVersion must be MAJOR.MINOR.PATCH
+
+Validation warnings:
+- /ws/catalog/x.yaml: a warning that is not a failure
+"""
+        failures = sdp_sync.validation_failures(log, Path("/ws"))
+        self.assertEqual(len(failures), 2)
+        self.assertTrue(any("definitionVersion must be MAJOR.MINOR.PATCH" in item for item in failures))
+        parse = next(item for item in failures if "failed to parse YAML" in item)
+        self.assertIn("expected ',' or ']'", parse)
+        self.assertNotIn("line 1, column 6", parse)
+        shifted = log.replace("line 1, column 6", "line 3, column 6").replace("line 2, column 4", "line 4, column 4")
+        self.assertEqual(failures, sdp_sync.validation_failures(shifted, Path("/ws")))
+        self.assertTrue(sdp_sync.failure_mentions_uid("runsOn must reference a DataStoreService (got '01JEXAMP00-PG01')", "01JEXAMP00-PG01"))
+        self.assertFalse(sdp_sync.failure_mentions_uid("runsOn must reference a DataStoreService (got '01JEXAMP00-PG01X')", "01JEXAMP00-PG01"))
+
+    def test_unprefixed_failure_lines_are_kept(self) -> None:
+        log = """Validation failures:
+catalog/orphan.yaml: a failure printed without the dash prefix
+- catalog/other.yaml: a normal failure
+
+Validation warnings:
+- catalog/x.yaml: a warning that is not a failure
+"""
+        failures = sdp_sync.validation_failures(log, Path("/ws"))
+        self.assertIn("catalog/orphan.yaml: a failure printed without the dash prefix", failures)
+        self.assertIn("catalog/other.yaml: a normal failure", failures)
+
+    def test_first_handover_pin_failure_matches_only_the_three_shapes_for_that_uid(self) -> None:
+        uid = "01JEXAMP00-PG01"
+        self.assertTrue(sdp_sync.first_handover_pin_failure(
+            f"catalog/orders.yaml: ERROR serviceUses pins version 2.3.0 that is not recorded on PostgreSQL Database ({uid})",
+            uid,
+        ))
+        self.assertTrue(sdp_sync.first_handover_pin_failure(
+            f"catalog/orders.yaml: ERROR serviceUses pins version 9.0.0 newer than PostgreSQL Database ({uid}) current version 2.3.0",
+            uid,
+        ))
+        self.assertTrue(sdp_sync.first_handover_pin_failure(
+            f"catalog/orders.yaml: ERROR serviceUses pins version 2.3.0 but PostgreSQL Database ({uid}) has no definitionVersion",
+            uid,
+        ))
+        self.assertFalse(sdp_sync.first_handover_pin_failure(
+            f"catalog/orders.yaml: ERROR serviceUses setup multi-az is not a setup of PostgreSQL Database ({uid})",
+            uid,
+        ))
+        other = "01JEXAMP00-PG02"
+        self.assertFalse(sdp_sync.first_handover_pin_failure(
+            f"catalog/orders.yaml: ERROR serviceUses pins version 2.3.0 that is not recorded on Replica of {uid} ({other})",
+            uid,
+        ))
+
+    def test_gate_detects_a_second_identical_new_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            baseline = workspace / "baseline.json"
+            baseline.write_text(json.dumps({"failures": ["catalog/a.yaml: same problem"], "uids": []}), encoding="utf-8")
+            original = sdp_sync.run_workspace_validation
+            sdp_sync.run_workspace_validation = lambda _workspace: (  # type: ignore[method-assign]
+                1, "Validation failures:\n- catalog/a.yaml: same problem\n- catalog/a.yaml: same problem\n",
+                ["catalog/a.yaml: same problem", "catalog/a.yaml: same problem"],
+            )
+            try:
+                with self.assertRaises(sdp_sync.SyncError) as caught:
+                    sdp_sync.gate_after_receive(
+                        workspace,
+                        {"status": "accepted", "action": "upsert"},
+                        baseline,
+                    )
+            finally:
+                sdp_sync.run_workspace_validation = original
+            self.assertIn("catalog/a.yaml: same problem", str(caught.exception))
+
     def test_a_failed_publish_is_a_failure(self) -> None:
         outcome = sdp_sync.final_outcome({**ACCEPTED, "publish": {"status": "failed", "message": "gh pr create failed (exit 1)"}}, None, "failure")
         self.assertEqual(outcome["status"], "failed")
@@ -289,19 +368,31 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(report["env"]["JOB_STATUS"], "${{ job.status }}")
         self.assertIn("sdp_sync.py report", report["run"])
         self.assertIn('--summary "$GITHUB_STEP_SUMMARY"', report["run"])
+        names = [s.get("name") for s in steps]
+        self.assertLess(names.index("Record Validation Baseline"), names.index("Store Decentralized SDP Payload"))
+        self.assertLess(names.index("Store Decentralized SDP Payload"), names.index("Validate Workspace Architecture"))
+        (baseline,) = [s for s in steps if s.get("name") == "Record Validation Baseline"]
+        self.assertIn("sdp_sync.py gate", baseline["run"])
+        self.assertIn('--payload "$GITHUB_EVENT_PATH"', baseline["run"])
+        self.assertIn('--baseline "$RUNNER_TEMP/sdp-sync-baseline.json"', baseline["run"])
         (validate,) = [s for s in steps if s.get("name") == "Validate Workspace Architecture"]
-        self.assertEqual(validate["shell"], "bash", "an explicit shell: bash adds pipefail (the default is bash -e), so tee keeps the failure")
-        self.assertIn('tee "$RUNNER_TEMP/validate.log"', validate["run"])
+        self.assertIn("sdp_sync.py gate", validate["run"])
+        self.assertIn('--result "$RUNNER_TEMP/sdp-sync-result.json"', validate["run"])
+        self.assertIn('--baseline "$RUNNER_TEMP/sdp-sync-baseline.json"', validate["run"])
+        self.assertIn('--validate-log "$RUNNER_TEMP/validate.log"', validate["run"])
+        self.assertNotIn("Accepted delete: publishing", validate["run"])
 
     def test_the_sender_waits_for_its_correlation_id_with_the_dispatch_token(self) -> None:
         steps = self.steps("product-repo-sync.yml.tmpl")
         wait = steps[-1]
         self.assertEqual(wait["name"], "Await Central Result")
-        self.assertEqual(wait["env"]["GH_TOKEN"], "${{ steps.generate_token.outputs.token }}")
+        (dispatch,) = [s for s in steps if s.get("name") == "Dispatch SDP Payload to Central Workspace"]
+        self.assertEqual(dispatch["env"]["GH_TOKEN"], "${{ steps.generate_token.outputs.token }}")
         (pack,) = [s for s in steps if s.get("name") == "Pack SDP Payload"]
-        self.assertEqual(wait["env"]["CORRELATION_ID"], pack["env"]["CORRELATION_ID"])
-        self.assertEqual(wait["env"]["CENTRAL_REPOSITORY"], pack["env"]["CENTRAL_REPOSITORY"])
-        self.assertIn("sdp_sync.py await-result", wait["run"])
+        self.assertEqual(dispatch["env"]["CENTRAL_REPOSITORY"], pack["env"]["CENTRAL_REPOSITORY"])
+        self.assertIn("sdp_sync.py await-result", dispatch["run"])
+        self.assertIn("for payload in", dispatch["run"])
+        self.assertLess(dispatch["run"].index("curl "), dispatch["run"].index("await-result"))
 
     def test_no_new_permissions(self) -> None:
         sender = yaml.safe_load((TEMPLATES / "product-repo-sync.yml.tmpl").read_text(encoding="utf-8"))

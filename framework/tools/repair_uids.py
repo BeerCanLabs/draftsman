@@ -87,6 +87,8 @@ def discover_workspace_yaml_files(workspace_root: Path) -> list[Path]:
                 continue
             seen.add(resolved)
             files.append(path)
+    import module_sync
+    files = module_sync.filter_loaded_workspace_files(files, workspace_root)
     workspace_config = workspace_root / ".draft" / "workspace.yaml"
     if workspace_config.exists():
         files.append(workspace_config)
