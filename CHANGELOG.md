@@ -2,7 +2,7 @@
 
 ### Compatibility Impact
 
-- Backward compatible. Existing root product registrations, synced products, and centrally written service definitions keep working. A payload without `modulePath` is still the root product sync. Unpinned and correctly pinned `deploymentConfiguration` evidence keeps resolving. `deploymentConfiguration` evidence that cites an unconsumed definition, or a pinned setup that does not provide the requirement capability, no longer resolves: incomplete products warn, and complete products fail. No forced migration.
+- Existing root product registrations and product syncs keep working. A payload without `modulePath` is still the root product sync. Unpinned and correctly pinned `deploymentConfiguration` evidence keeps resolving. A product marked complete whose `deploymentConfiguration` evidence cites an unconsumed definition, a pinned setup that does not provide the requirement capability, or an invalid pin needs a catalog edit: incomplete products warn, and complete products fail.
 
 ### Added
 
@@ -31,6 +31,7 @@
 - Deleting the last unmerged module or product cache updates the open sync branch, and a later sibling sync does not restore a module the open pull request already deleted.
 - The receiver publishes only when a payload adds no new validation failures. It compares failures on the default branch with the open sync pull request cache overlaid against failures after receive, including multiline `validate.py` errors. Pre-existing failures do not block. A delete may add dangling references to the released uid; the sync pull request reports those. Publish commits only that repository's cache folder and the regenerated indexes, and fails if any other path changed.
 - `team_ci.py preview` can pack a module registration with `--module-path`.
+- Team CI preview (`team_ci.py preview --all-registrations`) previews every active registration for the repository. The root product is previewed only when a product registration exists, and each module is previewed with its `modulePath` and kind. A module-only repository therefore passes preview, so the sync job can run. Default drift paths include `**/.draft/definition.yaml` and `**/.draft/reference-architecture.yaml`.
 - Removing a handover record after a sync leaves the kept central file valid. The last synced copy stays effective.
 - `team_ci.py handover-drift --base` reports DRIFT only when the change under review edits or deletes the kept central file. The drafting-table validation workflow fetches the history that comparison needs.
 - The receiver publishes an accepted handover delete even though the kept central file still names the uid, and publishes the first handover sync when dropped history introduces one of the three `serviceUses pins version` failures for that uid (not recorded, newer than the current version, or no `definitionVersion`). Setup-pin, type, and other new failures still block publish. The sync pull request reports the allowed failures.
@@ -42,7 +43,7 @@
 
 ### Migration Notes
 
-- No catalog change is required. Existing product registrations need no change. To sync a module, a Draft Admin writes a module registration, the module keeps its manifest in its own `.draft` folder, and the repository installs the updated sync workflow. To hand a centrally written definition to its module, record `handover.uids` on that registration, copy the definition's version history into the module manifest, and leave the central file in place.
+- Existing root product registrations and product syncs need no change. A product marked complete whose `deploymentConfiguration` evidence cites an unconsumed definition, a pinned setup that does not provide the requirement capability, or an invalid pin needs a catalog edit so that evidence names a consumed definition whose current or pinned setup provides the capability. To sync a module, a Draft Admin writes a module registration, the module keeps its manifest in its own `.draft` folder, and the repository installs the updated sync workflow. To hand a centrally written definition to its module, record `handover.uids` on that registration, copy the definition's version history into the module manifest, and leave the central file in place. Repositories that use the team CI workflow should refresh that workflow so preview covers every active registration.
 
 ## 1.30.0 - 2026-12-31
 

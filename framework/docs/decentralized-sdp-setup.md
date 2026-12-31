@@ -149,8 +149,8 @@ serviceGroups:
 
 | Job (check name) | When | What it does |
 | --- | --- | --- |
-| **DRAFT YAML drift** | Pull requests (also when labels change) | Flags a change to component paths (sources, Dockerfiles, compose, Terraform, Helm, Kubernetes, deploy and infra folders, OpenAPI and proto files, package manifests) that comes without a change to `.draft/sdp.yaml` or `.draft/catalog/`. A warning by default; `mode: fail` fails the check. The `draft-no-change` label records that the architecture did not change. |
-| **DRAFT preview** | Pull requests and pushes | Checks out the drafting table read-only with the dispatch App token, applies this commit's YAML to a temporary copy the way `receive` stores a sync (registration and its `status`, ownership, references), and runs the drafting table's full `validate.py`. Skipped with a notice when the App secret is not available, for example on a pull request from a fork. |
+| **DRAFT YAML drift** | Pull requests (also when labels change) | Flags a change to component paths (sources, Dockerfiles, compose, Terraform, Helm, Kubernetes, deploy and infra folders, OpenAPI and proto files, package manifests) that comes without a change to `.draft/sdp.yaml`, `.draft/catalog/`, or a module `definition.yaml` or `reference-architecture.yaml`. A warning by default; `mode: fail` fails the check. The `draft-no-change` label records that the architecture did not change. |
+| **DRAFT preview** | Pull requests and pushes | Checks out the drafting table read-only with the dispatch App token, applies this commit's YAML for every active registration of the repository to a temporary copy the way `receive` stores a sync (registration and its `status`, ownership, references), and runs the drafting table's full `validate.py`. The root product is previewed only when a product registration exists. Each module registration is previewed with its `modulePath` and kind. A repository that has only module registrations therefore previews those modules, and the later sync job can run. Skipped with a notice when the App secret is not available, for example on a pull request from a fork. |
 | Sync DRAFT YAML to the drafting table | Pushes to the default branch, after the preview passes | When the push changed the DRAFT YAML: the same pack, dispatch and await steps as `product-repo-sync.yml.tmpl`. The receiver App then opens and auto-merges the sync pull request on the drafting table, shown as `<receiver-app-slug>[bot]`. |
 | Open the DRAFT YAML pull request | Pushes to the default branch | When components changed without YAML and the merged pull request had no `draft-no-change` label: opens a pull request from `draft-yaml/<sha>` that lists the unreviewed paths in `.draft/review.yaml` and asks the team to update the YAML on that branch, or to merge it as is to record the review. Later drift is added to the open pull request with new commits; nothing is force-pushed. |
 
@@ -164,7 +164,7 @@ Make the drift or preview check required with a ruleset on the product repositor
 mode: warn                      # warn | fail (pull requests only; a push is never failed)
 componentPaths: [ "src/**", "**/Dockerfile", "**/*.tf" ]   # replaces the default list
 ignorePaths: [ "**/*.md", "docs/**", "tests/**" ]
-draftPaths: [ ".draft/sdp.yaml", ".draft/catalog/**" ]
+draftPaths: [ ".draft/sdp.yaml", ".draft/catalog/**", "**/.draft/definition.yaml", "**/.draft/reference-architecture.yaml" ]
 acknowledgeLabel: draft-no-change
 reviewFile: .draft/review.yaml
 yamlBranchPrefix: draft-yaml/

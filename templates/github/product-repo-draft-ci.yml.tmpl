@@ -2,10 +2,12 @@
 # One workflow per product team repository. Copy it to .github/workflows/draft.yml.
 #
 # On a pull request:
-#   * DRAFT YAML drift: flags component changes that come without a .draft/sdp.yaml or .draft/catalog/ update
+#   * DRAFT YAML drift: flags component changes that come without a DRAFT YAML update
+#     (.draft/sdp.yaml, .draft/catalog/, or a module .draft/definition.yaml or reference-architecture.yaml)
 #     (a warning; set mode: fail in .draft/ci.yaml to fail instead). The draft-no-change label clears it.
-#   * DRAFT preview: applies this commit's YAML to a read-only checkout of the drafting table the way the
-#     receiver stores a sync, and runs the drafting table's full validation.
+#   * DRAFT preview: applies this commit's YAML for every active registration of this repository
+#     to a read-only checkout of the drafting table the way the receiver stores a sync, and runs
+#     the drafting table's full validation. A module-only repository previews its modules.
 # On a push to the default branch:
 #   * the same preview, then the sync to the drafting table when the DRAFT YAML changed (dispatch App);
 #   * the YAML pull request for team review when components changed without YAML (GITHUB_TOKEN).
@@ -127,6 +129,7 @@ jobs:
           COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           python3 .draft-sync-tool/framework/tools/team_ci.py preview \
+            --all-registrations \
             --repo-root . --repository "$REPOSITORY" --table .draft-table --commit "$COMMIT" \
             --summary "$GITHUB_STEP_SUMMARY"
 

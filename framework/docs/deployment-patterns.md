@@ -53,7 +53,8 @@ the group substrate is drawn inside that definition's container in the
 deployment diagram, with the same hosted-on link. A requirement is met by the service only when the product's
 `requirementImplementations` evidence uses a mechanism the requirement allows
 and references the consumed definition, and the pinned setup provides the
-requirement's capability. Gaps are displayed only.
+requirement's capability. A missing `serviceUses` pin follows the current
+definition and uses that definition's definition-level satisfactions. Gaps are displayed only.
 
 When a definition publishes a new `definitionVersion`, copy the setups,
 definition `requirementImplementations`, and `deploymentPattern` of the version

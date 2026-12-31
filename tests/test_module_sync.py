@@ -1066,6 +1066,31 @@ module.main()
         refused = team_ci.preview(self.repo, REPOSITORY, self.table)
         self.assertEqual(refused["status"], "rejected")
         self.assertIn("no product registration", refused["message"])
+        previewed = team_ci.preview_all_registrations(self.repo, REPOSITORY, self.table)
+        self.assertEqual(previewed["status"], "valid", previewed.get("validation") or previewed["message"])
+        self.assertIn("modules/postgres/.draft/definition.yaml", previewed["files"])
+        self.assertIn("modules/load-balancer/.draft/definition.yaml", previewed["files"])
+
+    def test_preview_all_registrations_covers_a_product_and_its_modules(self) -> None:
+        product = {
+            "schemaVersion": "1.0",
+            "uid": "01JEXAMP00-SD99",
+            "type": "software_deployment_pattern",
+            "name": "Example module product",
+            "catalogStatus": "incomplete",
+            "lifecycleStatus": "candidate",
+        }
+        draft = self.repo / ".draft"
+        draft.mkdir(parents=True, exist_ok=True)
+        (draft / "sdp.yaml").write_text(yaml.safe_dump(product, sort_keys=False), encoding="utf-8")
+        self.write_registration("product-reg-infra-modules-product.yaml", registration(
+            uid="01JEXAMP00-PR99", name="Example module product",
+        ))
+        previewed = team_ci.preview_all_registrations(self.repo, REPOSITORY, self.table)
+        self.assertEqual(previewed["status"], "valid", previewed.get("validation") or previewed["message"])
+        self.assertIn(".draft/sdp.yaml", previewed["files"])
+        self.assertIn("modules/postgres/.draft/definition.yaml", previewed["files"])
+        self.assertIn("modules/load-balancer/.draft/definition.yaml", previewed["files"])
 
     def test_existing_product_sync_tests_still_describe_root_sync(self) -> None:
         packed = sdp_sync.pack(
