@@ -7,8 +7,9 @@ Runs in a product team's repository from ``templates/github/product-repo-draft-c
   (``.draft/sdp.yaml``, ``.draft/catalog/``)? On a pull request it flags that (a warning, or a failure
   in ``fail`` mode) unless the acknowledge label is on the pull request.
 * ``preview``: what the drafting table's receiver would do with this commit. It packs the product's
-  YAML, applies it to a scratch checkout of the drafting table the way ``sdp_sync.py receive`` stores a
-  sync (registration and status, ownership, references), then runs the table's full ``validate.py``.
+  YAML, or one module manifest when ``--module-path`` is set, applies it to a scratch checkout of the
+  drafting table the way ``sdp_sync.py receive`` stores a sync (registration and status, ownership,
+  references), then runs the table's full ``validate.py``.
   The OIDC identity check is the receiver's alone and is not simulated.
 * ``yaml-pr``: after a push to the default branch that changed components without YAML and without
   the acknowledge label, open the YAML pull request for team review: one branch ``draft-yaml/<sha>``
@@ -36,6 +37,7 @@ TOOLS_ROOT = Path(__file__).resolve().parent
 if str(TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(TOOLS_ROOT))
 
+import module_sync  # noqa: E402
 import sdp_sync  # noqa: E402
 
 CONFIG_PATH = ".draft/ci.yaml"
@@ -166,32 +168,61 @@ def drift_message(drift: Drift, config: Dict[str, Any]) -> str:
 # --------------------------------------------------------------------------- preview
 
 
-def preview(repo_root: Path, repository: str, table: Path, commit: str = "0" * 40, run: Run = default_run) -> Dict[str, Any]:
+def preview(repo_root: Path, repository: str, table: Path, commit: str = "0" * 40, run: Run = default_run,
+            module_path: str | None = None, kind: str | None = None) -> Dict[str, Any]:
     """Apply this commit's YAML to a scratch copy of the drafting table as receive would, then validate it."""
-    payload = sdp_sync.pack(repo_root, repository, commit, "refs/heads/preview", correlation_id="preview")
+    payload = sdp_sync.pack(
+        repo_root, repository, commit, "refs/heads/preview", correlation_id="preview",
+        module_path=module_path, kind=kind,
+    )
     with tempfile.TemporaryDirectory() as tmp:
         workspace = Path(tmp) / "table"
         shutil.copytree(table, workspace, ignore=shutil.ignore_patterns(".git"))
         try:
-            registration = sdp_sync.find_registration(workspace, repository)
+            registration = sdp_sync.find_registration(workspace, repository, module_path)
             warnings = sdp_sync.check_registration_status(workspace, registration)
-            objects = {path: sdp_sync.parse_object(path, text) for path, text in sorted(payload["files"].items())}
-            sdp_sync.check_ownership(workspace, repository, objects)
-            sdp_sync.check_references(workspace, repository, objects)
+            if module_path:
+                sdp_sync.check_module_files(payload, registration)
+                objects = {}
+                if payload["action"] == "upsert":
+                    source_path, text = next(iter(payload["files"].items()))
+                    objects[source_path] = sdp_sync.parse_module_object(
+                        source_path, text, module_sync.registration_kind(registration),
+                    )
+                    sdp_sync.check_module_ownership(
+                        workspace, repository, objects, module_sync.cache_folder_name(module_path),
+                    )
+            else:
+                objects = {path: sdp_sync.parse_object(path, text) for path, text in sorted(payload["files"].items())}
+                sdp_sync.check_ownership(workspace, repository, objects)
+                sdp_sync.check_references(workspace, repository, objects)
         except sdp_sync.SyncError as exc:
             return {"status": "rejected", "message": str(exc), "validation": ""}
         folder = workspace / sdp_sync.CACHE_ROOT / sdp_sync.product_slug(repository)
-        if folder.exists():
-            for child in list(folder.iterdir()):
-                if child.name in ("sdp.yaml", "catalog"):
-                    if child.is_dir():
-                        shutil.rmtree(child)
-                    else:
-                        child.unlink()
-        for path, text in payload["files"].items():
-            target = folder / Path(*sdp_sync.cache_path(path).parts)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text, encoding="utf-8")
+        if module_path:
+            module_dir = folder / module_sync.cache_folder_name(module_path)
+            if payload["action"] == "delete":
+                if module_dir.exists():
+                    shutil.rmtree(module_dir)
+            else:
+                if module_dir.exists():
+                    shutil.rmtree(module_dir)
+                manifest = module_sync.module_manifest_name(module_sync.registration_kind(registration))
+                target = module_dir / manifest
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(next(iter(payload["files"].values())), encoding="utf-8")
+        else:
+            if folder.exists():
+                for child in list(folder.iterdir()):
+                    if child.name in ("sdp.yaml", "catalog"):
+                        if child.is_dir():
+                            shutil.rmtree(child)
+                        else:
+                            child.unlink()
+            for path, text in payload["files"].items():
+                target = folder / Path(*sdp_sync.cache_path(path).parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
         validator = workspace / ".draft" / "framework" / "tools" / "validate.py"
         if not validator.is_file():
             validator = TOOLS_ROOT / "validate.py"
@@ -314,6 +345,8 @@ def main(argv: Optional[List[str]] = None, run: Run = default_run) -> int:
     v.add_argument("--repository", required=True)
     v.add_argument("--table", type=Path, required=True, help="a checkout of the drafting table (only copied)")
     v.add_argument("--commit", default="0" * 40)
+    v.add_argument("--module-path", help="module .draft folder; omit for the root product sync")
+    v.add_argument("--kind", choices=module_sync.MODULE_KINDS, help="module kind when --module-path is set")
     v.add_argument("--summary")
     o = sub.add_parser("orphans", help="warn about module cache folders that no registration matches")
     o.add_argument("--workspace", type=Path, default=Path("."))
@@ -321,7 +354,6 @@ def main(argv: Optional[List[str]] = None, run: Run = default_run) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "orphans":
-            import module_sync
             warnings = []
             for folder in module_sync.orphaned_module_cache_dirs(args.workspace):
                 text = f"WARNING orphaned module cache {folder.relative_to(args.workspace).as_posix()} has no registration"
@@ -330,7 +362,10 @@ def main(argv: Optional[List[str]] = None, run: Run = default_run) -> int:
             _append(args.summary, "## DRAFT orphaned module caches\n\n" + ("\n".join(warnings) or "None.") + "\n")
             return 0
         if args.command == "preview":
-            result = preview(args.repo_root, args.repository, args.table, args.commit, run)
+            result = preview(
+                args.repo_root, args.repository, args.table, args.commit, run,
+                module_path=args.module_path, kind=args.kind,
+            )
             print(result["message"])
             for warning in result.get("warnings") or []:
                 print(f"::warning title=DRAFT preview::{warning}")

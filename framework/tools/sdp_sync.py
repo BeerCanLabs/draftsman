@@ -986,9 +986,10 @@ def overlay_open_sync_cache(workspace: Path, repository: str, run: Runner | None
     """Load the cache from an open sync pull request before receive applies this payload.
 
     The receiver checks out the default branch, so an earlier module or product file that is
-    published and not merged is not on disk yet. Overlaying that open branch lets receive
+    published and not merged is not on disk yet. The repository cache folder is replaced with
+    the open pull request's cache, including files that pull request already deleted, so receive
     replace, delete, and check ownership against the cache that publish will keep.
-    A closed or leftover draft-sync branch is ignored.
+    A closed or leftover draft-sync branch is ignored. A failed pull-request list is an error.
     """
     if not (workspace / ".git").exists():
         return
@@ -996,23 +997,54 @@ def overlay_open_sync_cache(workspace: Path, repository: str, run: Runner | None
     branch = SYNC_BRANCH_PREFIX + product_slug(repository)
     listed = run(["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number", "--limit", "1"])
     if listed.returncode != 0:
-        return
+        detail = (listed.stderr or listed.stdout or "").strip().splitlines()
+        raise SyncError(
+            "cannot list the open sync pull request"
+            + (f": {detail[-1]}" if detail else "")
+        )
     try:
         pulls = json.loads(listed.stdout or "[]")
     except ValueError:
-        return
+        raise SyncError("cannot list the open sync pull request: gh pr list did not return JSON") from None
     if not pulls:
         return
     fetched = run(["git", "fetch", "origin", branch])
     if fetched.returncode != 0:
-        return
+        detail = (fetched.stderr or fetched.stdout or "").strip().splitlines()
+        raise SyncError(
+            f"cannot fetch the open sync branch {branch}"
+            + (f": {detail[-1]}" if detail else "")
+        )
     slug = product_slug(repository)
     cache = f"{CACHE_ROOT.as_posix()}/{slug}"
     legacy = f"{CACHE_ROOT.as_posix()}/{repository.replace('/', '_')}.yaml"
+    # Replace the whole repository cache with the open pull request. Checking out
+    # only paths that still exist on that branch would leave a file that main
+    # still has and the open pull request already deleted.
+    cache_dir = workspace / cache
+    legacy_path = workspace / legacy
+    if cache_dir.is_dir():
+        shutil.rmtree(cache_dir)
+    elif cache_dir.exists() or cache_dir.is_symlink():
+        cache_dir.unlink()
+    if legacy_path.is_file() or legacy_path.is_symlink():
+        legacy_path.unlink()
     files = run(["git", "ls-tree", "-r", "--name-only", f"origin/{branch}", "--", cache, legacy])
+    if files.returncode != 0:
+        detail = (files.stderr or files.stdout or "").strip().splitlines()
+        raise SyncError(
+            f"cannot read the open sync branch {branch}"
+            + (f": {detail[-1]}" if detail else "")
+        )
     for path in (files.stdout or "").splitlines():
         if path:
-            run(["git", "checkout", f"origin/{branch}", "--", path])
+            checked = run(["git", "checkout", f"origin/{branch}", "--", path])
+            if checked.returncode != 0:
+                detail = (checked.stderr or checked.stdout or "").strip().splitlines()
+                raise SyncError(
+                    f"cannot load {path} from the open sync branch"
+                    + (f": {detail[-1]}" if detail else "")
+                )
 
 
 def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool = False,
@@ -1038,8 +1070,24 @@ def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool 
     title = f"DRAFT sync: {repository} at {commit[:12]}"
     _ok(run, ["git", "checkout", "-B", branch], "git checkout")
     _ok(run, ["git", "add", "-A", "--", *paths], "git add")
-    _ok(run, ["git", "-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}", "commit", "--no-verify", "-m", title,
-              "-m", f"correlation id {result.get('correlationId')}"], "git commit")
+    committed = run(["git", "-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}", "commit", "--no-verify", "-m", title,
+                     "-m", f"correlation id {result.get('correlationId')}"])
+    if committed.returncode != 0:
+        detail = f"{committed.stderr or ''}\n{committed.stdout or ''}"
+        if "nothing to commit" not in detail:
+            lines = detail.strip().splitlines()
+            raise SyncError(f"git commit failed (exit {committed.returncode}){': ' + lines[-1] if lines else ''}")
+        # Receive overlaid the open sync cache, then a delete made the working tree match the
+        # default branch again. The open sync branch still has the deleted files. Force-push the
+        # default branch onto that sync branch so the open pull request no longer carries them.
+        # The pull request stays open; closing it is left to a person or the merge workflow.
+        listed = json.loads(_ok(run, ["gh", "pr", "list", "--head", branch, "--base", base, "--state", "open",
+                                      "--json", "number,url", "--limit", "1"], "gh pr list") or "[]")
+        if not listed:
+            outcome.update(status="unchanged", changed=[], confined=False)
+            return outcome
+        _ok(run, ["git", "reset", "--hard", base], "git reset")
+        _ok(run, ["git", "checkout", "-B", branch], "git checkout")
     # The branch is the receiver's own: each sync is a fresh snapshot on top of the default branch.
     # Receive first overlays the cache from an open sync pull request, so this snapshot keeps
     # unmerged sibling modules and still drops files this sync removed.

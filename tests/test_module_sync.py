@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 import module_sync  # noqa: E402
 import sdp_sync  # noqa: E402
+import team_ci  # noqa: E402
 from tests import sdp_sync_identity as identity  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "version_change_impact"
@@ -714,6 +715,134 @@ class ModuleSyncTests(unittest.TestCase):
         accepted = sdp_sync.receive(self.table, payload, central_repository=identity.CENTRAL, keys=identity.JWKS)
         self.assertEqual(accepted.status, "accepted", accepted.message)
 
+
+    def _publish_workspace(self, workspace: Path, branch: str) -> None:
+        origin = self.root / f"{workspace.name}-origin.git"
+        subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin)], check=True, cwd=self.root)
+        subprocess.run(["git", "init", "-q", "-b", "main"], check=True, cwd=workspace)
+        for key, value in (("user.name", "t"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")):
+            subprocess.run(["git", "config", key, value], check=True, cwd=workspace)
+        subprocess.run(["git", "add", "-A"], check=True, cwd=workspace)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], check=True, cwd=workspace)
+        subprocess.run(["git", "remote", "add", "origin", str(origin)], check=True, cwd=workspace)
+        subprocess.run(["git", "push", "-q", "origin", "main"], check=True, cwd=workspace)
+        bin_dir = self.root / f"{workspace.name}-bin"
+        bin_dir.mkdir()
+        (bin_dir / "gh").write_text(
+            "#!/usr/bin/env bash\n"
+            'case "$1 $2" in\n'
+            '  "pr list")\n'
+            f'    if git rev-parse --verify --quiet refs/remotes/origin/{branch} >/dev/null; then\n'
+            '      echo "[{\\"number\\":5,\\"url\\":\\"https://github.com/example/drafting-table/pull/5\\"}]"\n'
+            '    else\n'
+            '      echo "[]"\n'
+            '    fi ;;\n'
+            '  "pr create") echo "https://github.com/example/drafting-table/pull/5" ;;\n'
+            '  "pr view") git rev-parse HEAD ;;\n'
+            "esac\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "gh").chmod(0o755)
+        previous_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{bin_dir}:{Path(sys.executable).parent}:{previous_path}"
+        self.addCleanup(lambda: os.environ.__setitem__("PATH", previous_path))
+
+    def _checkout_main(self, workspace: Path) -> None:
+        subprocess.run(["git", "checkout", "-q", "main"], check=True, cwd=workspace)
+        subprocess.run(["git", "reset", "--hard", "HEAD"], check=True, cwd=workspace)
+
+    def _branch_files(self, workspace: Path, branch: str) -> str:
+        return subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", f"origin/{branch}"],
+            check=True, cwd=workspace, capture_output=True, text=True,
+        ).stdout
+
+    def test_deleting_the_last_unmerged_module_updates_the_open_sync_branch(self) -> None:
+        branch = "draft-sync/example__infra-modules"
+        self._publish_workspace(self.table, branch)
+        first = self.receive(self.pack_module("modules/postgres/.draft"))
+        self.assertEqual(first.status, "accepted", first.message)
+        self.assertEqual(
+            sdp_sync.publish(first.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
+            "published",
+        )
+        self._checkout_main(self.table)
+        (self.repo / "modules/postgres/.draft/definition.yaml").unlink()
+        deleted = self.receive(self.pack_module("modules/postgres/.draft", action="delete"))
+        self.assertEqual(deleted.status, "accepted", deleted.message)
+        outcome = sdp_sync.publish(deleted.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)
+        self.assertEqual(outcome["status"], "published", outcome)
+        self.assertNotIn("modules__postgres/definition.yaml", self._branch_files(self.table, branch))
+
+    def test_deleting_the_last_unmerged_product_cache_updates_the_open_sync_branch(self) -> None:
+        product = self.root / "product"
+        central = self.root / "central"
+        shutil.copytree(ROOT / "tests/fixtures/sdp_sync/product_repo", product)
+        shutil.copytree(ROOT / "tests/fixtures/sdp_sync/central_workspace", central)
+        branch = "draft-sync/example-org__absence-service"
+        self._publish_workspace(central, branch)
+        first = identity.receive(central, sdp_sync.pack(product, "example-org/absence-service", COMMIT, "refs/heads/main", correlation_id="run-1"))
+        self.assertEqual(first.status, "accepted", first.message)
+        self.assertEqual(
+            sdp_sync.publish(first.as_json(), "main", sdp_sync.subprocess_runner(central), workspace=central)["status"],
+            "published",
+        )
+        self._checkout_main(central)
+        (product / ".draft" / "sdp.yaml").unlink()
+        deleted = identity.receive(central, sdp_sync.pack(product, "example-org/absence-service", COMMIT, "refs/heads/main", correlation_id="run-2"))
+        self.assertEqual(deleted.status, "accepted", deleted.message)
+        outcome = sdp_sync.publish(deleted.as_json(), "main", sdp_sync.subprocess_runner(central), workspace=central)
+        self.assertEqual(outcome["status"], "published", outcome)
+        self.assertNotIn(".draft/external_sdps/example-org__absence-service/sdp.yaml", self._branch_files(central, branch))
+
+    def test_sibling_sync_does_not_restore_a_module_deleted_on_the_open_pr(self) -> None:
+        branch = "draft-sync/example__infra-modules"
+        cached = self.cache("modules__postgres")
+        cached.mkdir(parents=True)
+        shutil.copyfile(self.repo / "modules/postgres/.draft/definition.yaml", cached / "definition.yaml")
+        self._publish_workspace(self.table, branch)
+        (self.repo / "modules/postgres/.draft/definition.yaml").unlink()
+        deleted = self.receive(self.pack_module("modules/postgres/.draft", action="delete"))
+        self.assertEqual(deleted.status, "accepted", deleted.message)
+        self.assertEqual(
+            sdp_sync.publish(deleted.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
+            "published",
+        )
+        self.assertNotIn("modules__postgres/definition.yaml", self._branch_files(self.table, branch))
+        self._checkout_main(self.table)
+        self.assertTrue((self.cache("modules__postgres") / "definition.yaml").is_file())
+        sibling = self.receive(self.pack_module("modules/load-balancer/.draft"))
+        self.assertEqual(sibling.status, "accepted", sibling.message)
+        self.assertFalse((self.cache("modules__postgres") / "definition.yaml").exists())
+        self.assertEqual(
+            sdp_sync.publish(sibling.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
+            "published",
+        )
+        shown = self._branch_files(self.table, branch)
+        self.assertNotIn("modules__postgres/definition.yaml", shown)
+        self.assertIn("modules__load-balancer/definition.yaml", shown)
+
+    def test_overlay_fails_when_the_open_sync_pull_request_cannot_be_listed(self) -> None:
+        subprocess.run(["git", "init", "-q", "-b", "main"], check=True, cwd=self.table)
+
+        def run(args: list[str]) -> subprocess.CompletedProcess[str]:
+            if args[:3] == ["gh", "pr", "list"]:
+                return subprocess.CompletedProcess(args, 1, "", "gh: not logged in")
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with self.assertRaises(sdp_sync.SyncError) as caught:
+            sdp_sync.overlay_open_sync_cache(self.table, REPOSITORY, run)
+        self.assertIn("cannot list the open sync pull request", str(caught.exception))
+
+    def test_preview_packs_a_module_registration(self) -> None:
+        result = team_ci.preview(
+            self.repo, REPOSITORY, self.table, module_path="modules/postgres/.draft", kind="service_definition",
+        )
+        self.assertEqual(result["status"], "valid", result.get("validation") or result["message"])
+        self.assertEqual(result["files"], ["modules/postgres/.draft/definition.yaml"])
+        refused = team_ci.preview(self.repo, REPOSITORY, self.table)
+        self.assertEqual(refused["status"], "rejected")
+        self.assertIn("no product registration", refused["message"])
 
     def test_existing_product_sync_tests_still_describe_root_sync(self) -> None:
         packed = sdp_sync.pack(
