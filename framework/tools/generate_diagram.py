@@ -950,6 +950,10 @@ class Model:
                     obj = catalog[uid]
                     runs_on = clean(obj.get("runsOn")) if obj.get("type") in COMPONENT_TYPES and not self._on_store(uid) else ""
                     if runs_on and runs_on != recorded:
+                        # Nested drawing places a product component inside the definition
+                        # its runsOn names, so that recorded difference is not a conflict.
+                        if self._runs_on_definition(uid, recorded):
+                            continue
                         self.conflicts.append(Conflict(group=group_name, component=uid, runs_on=runs_on, substrate=recorded))
                         self.warnings.append(
                             f"conflict: {self.name(uid)} runsOn {self.name(runs_on)}; group substrate is {self.name(recorded)}"
@@ -4427,7 +4431,7 @@ def _render_single(args: argparse.Namespace) -> int:
     stem = slug(str(model.sdp.get("name", "diagram")))
     output = args.output or Path(f"{stem}-architecture.html")
     dm = diagram_of(model)
-    if output.parent.name == "diagrams" or (args.svg_dir is not None and args.svg_dir.name == "diagrams"):
+    if output.parent.name == "diagrams":
         dm.hosted_href_prefix = "../"
         page = render_page(model, dm, editable=args.editable)
     svgs = _svg_pair(dm, stem) if args.svg_dir is not None else []
@@ -4482,7 +4486,7 @@ def _render_all(args: argparse.Namespace) -> int:
                 raise ValueError(f"output name {stem} is already used by another pattern")
             model = Model(catalog, pattern, args.placed_only)
             dm = diagram_of(model)
-            if args.output_dir.name == "diagrams" or (args.svg_dir is not None and args.svg_dir.name == "diagrams"):
+            if args.output_dir.name == "diagrams":
                 dm.hosted_href_prefix = "../"
             page = render_page(model, dm)
             svgs = _svg_pair(dm, stem) if args.svg_dir is not None else []

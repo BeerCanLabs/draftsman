@@ -259,8 +259,11 @@ class PatternAndSetupsTests(unittest.TestCase):
         postgres = next(item for item in browser["objects"] if item["uid"] == "01JEXAMP00-PG01")
         multi = next(item for item in postgres["definitionPage"]["setups"] if item["id"] == "multi-az")
         self.assertIn("Pattern for Multi-AZ cannot be drawn: see validation errors", multi["diagramHtml"])
-        self.assertIn("Requirements satisfied", "Requirements satisfied")
+        self.assertIn("definition-requirements", multi["tableHtml"])
         self.assertIn("availability-target", multi["tableHtml"])
+        self.assertNotIn("PostgreSQL engine: standby", multi["diagramHtml"])
+        browser_js = (REPO_ROOT / "framework" / "browser" / "draft-browser.js").read_text(encoding="utf-8")
+        self.assertIn("<h4>Requirements satisfied</h4>", browser_js)
 
     def test_removed_zone_leaves_member_unzoned(self) -> None:
         data = self.load_postgres()
@@ -332,7 +335,7 @@ class PatternAndSetupsTests(unittest.TestCase):
                 f"Pattern for {setup['name']} cannot be drawn: see validation errors",
                 setup["diagramHtml"],
             )
-            self.assertIn("Requirements satisfied", "Requirements satisfied")
+            self.assertIn("definition-requirements", setup["tableHtml"])
             self.assertTrue(setup["tableHtml"])
 
         diagram = Path(self._tmp.name) / "invalid.html"

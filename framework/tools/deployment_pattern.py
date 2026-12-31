@@ -144,7 +144,7 @@ def changelog_date_text(value: Any) -> str:
     return str(value or "")
 
 
-DEFAULT_DEFINITION_FOLDER_NAMES = ("shared-services", "service-definitions")
+DEFAULT_DEFINITION_FOLDER_NAMES = ("shared-services",)
 
 
 def configured_definition_folders(workspace_config: dict[str, Any] | None) -> tuple[list[str], bool]:
@@ -171,15 +171,17 @@ def path_in_folder(path: Path, folder: str, workspace_root: Path | None) -> bool
     if not parts:
         return False
     source = Path(path)
-    if workspace_root is not None:
-        try:
-            resolved = source if source.is_absolute() else (Path.cwd() / source)
-            rel = resolved.resolve().relative_to(workspace_root.resolve()).parts
-            if rel[: len(parts)] == parts or (rel[:1] == ("catalog",) and rel[1 : 1 + len(parts)] == parts):
-                return True
-        except ValueError:
-            pass
-    return any(source.parts[index : index + len(parts)] == parts for index in range(len(source.parts)))
+    if workspace_root is None:
+        if source.is_absolute():
+            return False
+        rel = source.parts
+        return rel[: len(parts)] == parts or (rel[:1] == ("catalog",) and rel[1 : 1 + len(parts)] == parts)
+    try:
+        resolved = source if source.is_absolute() else (Path(workspace_root) / source)
+        rel = resolved.resolve().relative_to(Path(workspace_root).resolve()).parts
+    except ValueError:
+        return False
+    return rel[: len(parts)] == parts or (rel[:1] == ("catalog",) and rel[1 : 1 + len(parts)] == parts)
 
 
 def effective_service_role(
@@ -192,7 +194,8 @@ def effective_service_role(
     """Return definition or instance for pattern, setup, and version fields.
 
     Declared serviceRole wins. Otherwise workspace paths decide, then the
-    default shared-services and service-definitions folders.
+    default shared-services folder. catalog/service-definitions counts only
+    when paths.serviceDefinitionsFolder names it.
     """
     del service_role_fn
     declared = obj.get("serviceRole")
@@ -210,8 +213,6 @@ def effective_service_role(
         return "instance"
     for name in DEFAULT_DEFINITION_FOLDER_NAMES:
         if path_in_folder(Path(path), f"catalog/{name}", workspace_root) or path_in_folder(Path(path), name, workspace_root):
-            return "definition"
-        if name in Path(path).parts:
             return "definition"
     return "instance"
 

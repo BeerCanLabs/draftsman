@@ -348,7 +348,7 @@ function lifecycleBadge(status) {
 }
 
 const LIFECYCLE_MEANINGS = {
-  preferred: 'invested in and maintained',
+  preferred: 'in invest',
   'existing-only': 'maintained for existing use only',
   candidate: 'not yet adopted',
   deprecated: 'being phased out',

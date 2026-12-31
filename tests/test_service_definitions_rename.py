@@ -326,6 +326,58 @@ class AliasValidationTests(WorkspaceMixin, unittest.TestCase):
         schema = yaml.safe_load((REPO_ROOT / "framework" / "schemas" / "reference-architecture.schema.yaml").read_text())
         self.assertEqual("reference_architecture", schema["type"])
 
+    def test_parent_folder_named_shared_services_does_not_mark_instances(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "framework" / "tools"))
+        import deployment_pattern  # noqa: E402
+        import validate  # noqa: E402
+
+        parent = Path(self._tmp.name) / "shared-services"
+        workspace = parent / "workspace"
+        instance_path = workspace / "catalog" / "engineering" / "runtime.yaml"
+        definition_path = workspace / "catalog" / "shared-services" / "runtime.yaml"
+        _write(instance_path, runtime_service())
+        _write(definition_path, runtime_service(uid="01SDDEF001-RT02"))
+        config = {"paths": {"catalogFolders": ["engineering", "shared-services"]}}
+        self.assertEqual(
+            "instance",
+            deployment_pattern.effective_service_role(runtime_service(), instance_path, config, workspace),
+        )
+        self.assertEqual(
+            "definition",
+            deployment_pattern.effective_service_role(runtime_service(), definition_path, config, workspace),
+        )
+        self.assertEqual("instance", validate.service_role(runtime_service(), instance_path, config, workspace))
+        self.assertEqual("definition", validate.service_role(runtime_service(), definition_path, config, workspace))
+
+    def test_service_definitions_folder_counts_only_when_configured(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "framework" / "tools"))
+        import deployment_pattern  # noqa: E402
+
+        path = self.ws / "catalog" / "service-definitions" / "runtime.yaml"
+        _write(path, runtime_service())
+        self.assertEqual(
+            "instance",
+            deployment_pattern.effective_service_role(runtime_service(), path, {}, self.ws),
+        )
+        self.assertEqual(
+            "instance",
+            deployment_pattern.effective_service_role(
+                runtime_service(),
+                path,
+                {"paths": {"catalogFolders": ["engineering", "service-definitions"]}},
+                self.ws,
+            ),
+        )
+        self.assertEqual(
+            "definition",
+            deployment_pattern.effective_service_role(
+                runtime_service(),
+                path,
+                {"paths": {"serviceDefinitionsFolder": "catalog/service-definitions"}},
+                self.ws,
+            ),
+        )
+
     def test_service_role_and_placement_rules_are_unchanged(self) -> None:
         sys.path.insert(0, str(REPO_ROOT / "framework" / "tools"))
         import validate  # noqa: E402

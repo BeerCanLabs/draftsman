@@ -130,8 +130,6 @@ consume service definitions by UID: through `substrate` on a service group,
 `runsOn` on a data component, and slots on the followed reference
 architecture.
 
-Future work may also list those consuming products. Version pinning of a
-service definition is a future capability.
-
-DRAFT does not send these notices today. Owners are told through the owning
-team's own channels.
+`draft impact` already lists those consuming products, including version and
+setup pins. DRAFT does not send these notices today. Owners are told through
+the owning team's own channels.

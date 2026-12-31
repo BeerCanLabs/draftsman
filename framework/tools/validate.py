@@ -369,19 +369,6 @@ def service_definition_folders(workspace_config: dict[str, Any] | None) -> list[
     return []
 
 
-def _path_in_folder(path: Path, folder: str, workspace_root: Path | None) -> bool:
-    parts = Path(folder).parts
-    if not parts:
-        return False
-    if workspace_root is not None:
-        try:
-            rel = path.resolve().relative_to(workspace_root.resolve()).parts
-        except ValueError:
-            return False
-        return rel[: len(parts)] == parts or (rel[:1] == ("catalog",) and rel[1 : 1 + len(parts)] == parts)
-    return any(path.parts[i : i + len(parts)] == parts for i in range(len(path.parts)))
-
-
 def service_role(
     obj: dict[str, Any],
     path: Path | None,
@@ -389,15 +376,7 @@ def service_role(
     workspace_root: Path | None = None,
 ) -> str:
     """Return 'definition' or 'instance' for an infrastructure object (D51)."""
-    declared = obj.get("serviceRole")
-    if declared in ("definition", "instance"):
-        return str(declared)
-    if path is None:
-        return "instance"
-    for folder in service_definition_folders(workspace_config):
-        if _path_in_folder(Path(path), folder, workspace_root):
-            return "definition"
-    return "instance"
+    return deployment_pattern.effective_service_role(obj, path, workspace_config, workspace_root)
 
 
 def _object_role(obj: dict[str, Any], context: dict[str, Any]) -> str | None:

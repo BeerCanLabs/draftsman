@@ -373,7 +373,7 @@ class TechnologyIdentityBrowserTests(HarnessMixin, unittest.TestCase):
         self.assertIn("SQL Server 2019", page)
         self.assertIn("SQL Server 2016", page)
         self.assertIn("service definition", page)
-        self.assertIn("preferred (invested in and maintained)", page)
+        self.assertIn("preferred (in invest)", page)
         self.assertIn("existing-only (maintained for existing use only)", page)
         self.assertLess(page.index("SQL Server 2019"), page.index("SQL Server 2016"))
         self.assertIn(f'href="#view=detail&amp;id={SQL_2019}"', page)

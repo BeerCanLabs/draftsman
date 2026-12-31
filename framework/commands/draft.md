@@ -39,7 +39,7 @@ vendored under `.draft/framework/draft-actions/` (company workspace).
 Once you have matched the verb, **read that action file and follow it exactly**,
 treating `REST` as the action's `$ARGUMENTS`. The `guide`, `register`, `review` and `update` action files are
 routers: each tells you to load `draftsman-core` and one workflow skill, which holds the steps.
-`migrate` and `validate` stay direct actions: they run `migrate_relationships.py` and `validate.py` and have no skill.
+`migrate`, `impact` and `validate` stay direct actions: they run `migrate_relationships.py`, `draft.py impact` and `validate.py` and have no skill.
 
 ### Upstream-only verb
 

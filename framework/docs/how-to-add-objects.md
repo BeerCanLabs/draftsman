@@ -127,10 +127,15 @@ TechnologyComponents should be specific. If you cannot name the product version 
 
 ## Add A RuntimeService
 
-1. Create the file under `catalog/shared-services/hosts/`, `catalog/shared-services/runtime-services/`, or `catalog/shared-services/data-store-services/`.
-2. Reference exactly one `host` and one `primaryTechnologyComponent`; the
-   primary TechnologyComponent is the service's required function component,
-   not an optional dependency that needs separate rationale.
+1. Create the file under `catalog/shared-services/runtime-services/` or
+   `catalog/shared-services/data-store-services/`.
+2. For `deliveryModel: self-managed`, reference the `host` that provides the
+   execution substrate and the `primaryTechnologyComponent` that provides the
+   service function. PaaS, SaaS, and appliance delivery do not require a
+   `host`. A definition that carries `deploymentPattern` is exempt from
+   `runtime-substrate`. The primary TechnologyComponent is the service's
+   required function component, not an optional dependency that needs separate
+   rationale.
 3. Create relationship objects for service-level dependencies that go beyond the host baseline.
 4. Document the decisions that describe scaling, health, secrets handling, and, for DataStoreServices, durability and protection.
    DataStoreServices must document backup strategy, backup platform, RTO,
@@ -328,4 +333,4 @@ python3 framework/tools/generate_browser.py
 
 For deployable objects, `complete` means the applicable RequirementGroup requirements are satisfied. For every object type, it also means the description, ownership, lifecycle, and relationships are clear enough that another engineer could use the object without guessing what it means.
 
-The catalog organizes folders by content role inside `catalog/` (`engineering/`, `shared-services/`, and `governance/`), with flat folders by object family inside those role layers. `catalog/shared-services/` is the default service definitions folder and remains the supported alias; `catalog/service-definitions` is not read automatically. Technology components stay in `catalog/shared-services/technology-components/` and are not service definitions. Reference architectures stay in `catalog/governance/reference-architectures/`. Do not create deeper custom nested folders; the YAML content already carries the object classification.
+The catalog organizes folders by content role inside `catalog/` (`engineering/`, `shared-services/`, and `governance/`), with flat folders by object family inside those role layers. `catalog/shared-services/` is the default service definitions folder and remains the supported alias; `catalog/service-definitions` is read only when `paths.serviceDefinitionsFolder` names it. Technology components stay in `catalog/shared-services/technology-components/` and are not service definitions. Reference architectures stay in `catalog/governance/reference-architectures/`. Do not create deeper custom nested folders; the YAML content already carries the object classification.
