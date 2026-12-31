@@ -1,0 +1,735 @@
+{
+ "kind": "epic-map",
+ "template": "epic-map-v3",
+ "version": 2,
+ "epic": {
+  "id": "deployment-pattern",
+  "title": "Deployment patterns and setups on service definitions",
+  "outcome": "The infrastructure team describes once how a service such as Postgres is deployed and which requirements each of its named setups satisfies, with evidence, and anyone viewing a product that uses it sees it hosted on that service and sees each of the product's applicable requirements marked as met by the product itself, met by the service at the version and setup it pins, or a gap.",
+  "repo": "BeerCanLabs/draftsman"
+ },
+ "approval": {
+  "required": true,
+  "state": "approved"
+ },
+ "upfront_decisions": [
+  {
+   "id": "pattern-location",
+   "code": "D1",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "Where does a service definition's reusable deployment pattern live, and what does it describe?",
+   "answer": "Decided: embedded in the service definition. It holds the architectural shape, the kind of host and logical zones, and names no concrete servers, cloud or environment, so the same definition can be used in AWS, GCP or VMware.",
+   "why_needed": "The pattern belongs with the definition, which the infrastructure team owns once; a product supplies only its own choices.",
+   "applies_to": [
+    "pattern-and-setups"
+   ]
+  },
+  {
+   "id": "instantiation-and-impact",
+   "code": "D2",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "How does a product instantiate a definition's pattern, and how does it show in diagrams?",
+   "answer": "Decided: automatically through the existing substrate, runsOn and exposedThrough links, drawn at render time without rewriting the product's file. Impact analysis lists every consuming product and its owner.",
+   "applies_to": [
+    "product-hosted-on",
+    "version-change-impact"
+   ]
+  },
+  {
+   "id": "lifecycle-owner",
+   "code": "D3",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "Who sets a service definition's lifecycle status?",
+   "answer": "Decided: the owning team sets lifecycle status, including preferred, as products do.",
+   "applies_to": [
+    "technology-identity"
+   ]
+  },
+  {
+   "id": "pattern-exemptions",
+   "code": "D4",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "Which requirements are not applied to a definition that carries a deployment pattern?",
+   "answer": "Decided: only the host-standard requirement and the two data-classification requirements. Availability and failure domain stay required, because they are architecture the definition states.",
+   "applies_to": [
+    "pattern-and-setups"
+   ]
+  },
+  {
+   "id": "named-setups",
+   "code": "D5",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "How does a service definition state which requirements each of its named setups satisfies?",
+   "answer": "Decided Dec 30, 2026, reworked the same day: each definition offers named setups, such as Postgres single-zone and multi-AZ. Each setup carries its own requirementImplementations, with evidence, for the applicable requirements it meets. There is no fixed list of topics.",
+   "applies_to": [
+    "pattern-and-setups",
+    "product-hosted-on"
+   ]
+  },
+  {
+   "id": "pin-and-click-through",
+   "code": "D6",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "What does someone see when viewing a product that uses a service definition?",
+   "answer": "Decided Dec 30, 2026, reworked the same day: a product pins a setup and version. Its SDP shows \"hosted on <definition>\", linking to the pinned setup, and lists its applicable requirements, each met by itself, met by the pinned service version and setup, or a gap.",
+   "applies_to": [
+    "product-hosted-on",
+    "version-change-impact"
+   ]
+  },
+  {
+   "id": "infra-owns-change",
+   "code": "D7",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "Who owns a service definition, and what happens to products when it changes?",
+   "answer": "Decided Dec 30, 2026: the infrastructure team owns the service. Changing a definition requires impact analysis, the consumer list, and notice to consuming owners. Products are unaffected until they adopt the new version.",
+   "applies_to": [
+    "version-change-impact"
+   ]
+  },
+  {
+   "id": "no-confirmation-gate",
+   "code": "D8",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "Must a person confirm a product's deployment pattern before it counts?",
+   "answer": "Decided Dec 30, 2026: no human confirmation gate. The product team owns the accuracy of its deployment pattern, whether it is declared manually or discovered by AI in the repository.",
+   "applies_to": [
+    "product-hosted-on"
+   ]
+  },
+  {
+   "id": "definition-semver",
+   "code": "D9",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "How are changes to a service definition versioned?",
+   "answer": "Decided Dec 30, 2026: the definition carries a semantic version and a changelog. A major version drops or weakens a requirement satisfaction a setup used to provide.",
+   "applies_to": [
+    "pattern-and-setups",
+    "version-change-impact"
+   ]
+  },
+  {
+   "id": "technology-identity",
+   "code": "D10",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "Is a technology release, such as SQL Server 2016 versus 2019, a version of one service definition?",
+   "answer": "Decided Dec 30, 2026: no. Technology identity is not semver. SQL Server 2016 and SQL Server 2019 are separate service definitions, not versions of one. Acceptable use declares which technologies are invested in and maintained.",
+   "applies_to": [
+    "technology-identity"
+   ]
+  },
+  {
+   "id": "build-on-current-rules",
+   "code": "D11",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "Which rules does this map build on for definitions, instances and placement?",
+   "answer": "Settled: today's serviceRole and placement rules. Definitions are consumed through substrate, runsOn and exposedThrough and are never placed or used as relationship endpoints. This chunk ships as a backward-compatible minor release after v1.29.0, with no forced migration.",
+   "applies_to": [
+    "pattern-and-setups",
+    "product-hosted-on",
+    "version-change-impact",
+    "technology-identity"
+   ]
+  },
+  {
+   "id": "earlier-versions-kept",
+   "code": "D12",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "When the infrastructure team publishes a new version of a definition, where do the earlier version's setups and requirement satisfactions stay, so a product still pinned to the earlier version keeps seeing what it adopted?",
+   "why_needed": "Products are unaffected until they adopt the new version, so a pinned product must keep seeing the requirement satisfactions of the version it pinned.",
+   "applies_to": [
+    "version-change-impact",
+    "product-hosted-on"
+   ],
+   "answer": "Decided: each changelog entry for an earlier version stores that version's setups and their requirement satisfactions (and may store its deployment pattern). A product pinned to an earlier version sees those; if they were not stored, it sees the current ones with a note saying so."
+  },
+  {
+   "id": "notice-to-owners",
+   "code": "D13",
+   "status": "answered",
+   "owner": "Framework owner",
+   "question": "How does notice of a definition change reach the owners of consuming products?",
+   "why_needed": "Changing a definition requires notice to consuming owners, but DRAFT has no messaging channel today.",
+   "applies_to": [
+    "version-change-impact"
+   ],
+   "answer": "Decided: impact list only. DRAFT provides the consumer impact list (draft impact); it produces and sends no notices. A notification feature is on the roadmap."
+  }
+ ],
+ "lanes": [
+  {
+   "id": "slice-pattern",
+   "kind": "slice",
+   "name": "Deployment pattern, setups and consumers"
+  },
+  {
+   "id": "slice-identity",
+   "kind": "slice",
+   "name": "Technology identity"
+  }
+ ],
+ "phases": [
+  {
+   "phase": 1,
+   "working": "Phase 1 delivers: a definition carries its deployment pattern and named setups, each recording the requirements it satisfies with evidence, a semantic version and a changelog; technology releases such as SQL Server 2016 and 2019 are separate definitions shown in acceptable use."
+  },
+  {
+   "phase": 2,
+   "working": "Phase 2 delivers: a product shows its data component hosted on the definition, draws the pinned setup's pattern, and lists its applicable requirements as met by itself, met by the pinned service version and setup, or a gap."
+  },
+  {
+   "phase": 3,
+   "working": "Phase 3 delivers: a new definition version lists the consuming products, their owners and the requirements they rely on, flagging dropped satisfactions, while products pinned to an earlier version stay unchanged."
+  }
+ ],
+ "demos": [
+  {
+   "id": "pattern-and-setups",
+   "demo": 1,
+   "name": "Definition carries its pattern and named setups",
+   "lane_id": "slice-pattern",
+   "phase": 1,
+   "value_statement": "The infrastructure team describes once how a service such as Postgres is deployed and which requirements each named setup satisfies, with evidence, without tying it to one cloud.",
+   "demo_line": "Validate a Postgres definition with a deployment pattern, two named setups that record the requirements they satisfy, a semantic version and a changelog, and open its page.",
+   "observable": "The Postgres definition's page shows its cloud-neutral deployment pattern and the requirements it satisfies, plus a panel for each named setup listing the requirements that setup satisfies, with evidence.",
+   "acceptance_criteria": [
+    "deploymentPattern follows the deploymentPattern contract: accepted only on runtime_service, data_store_service, network_service and host definitions; zones are logical tiers; members reference the definition's own internalComponents; external interactions are embedded, so a definition is never a relationship endpoint.",
+    "The pattern names no specific host, server, cloud or environment, and still states the kind of runtime it needs and its logical zones.",
+    "A definition carrying deploymentPattern is exempt only from runtime-substrate and the two data-classification requirements; availability and failure domain stay required (D4).",
+    "setups follows the setups contract. Each setup may carry requirementImplementations (requirementGroup, requirementId, status satisfied / not-applicable / not-compliant, and evidence through mechanism, key, ref or notes). There is no fixed list of topics and no fixed set of fields.",
+    "A setup requirementImplementations entry naming an unknown group or requirement id, a requirement not applicable to the definition, an invalid status or mechanism, a duplicate requirement, or a satisfied entry with no evidence is a validation error naming the setup and the value.",
+    "patternVariants entries name a setup id; a variant naming an unknown setup is a validation error.",
+    "Legacy deploymentConfigurations on a definition loads with the deprecation warning and is read as setups without requirementImplementations; having both setups and deploymentConfigurations is a validation error.",
+    "definitionVersion must be MAJOR.MINOR.PATCH with an optional leading v; changelog entries are unique, newest first, and the newest equals definitionVersion.",
+    "The definition page header shows its definitionVersion, a Changelog section lists version, date, change level and summary, the Deployment pattern section shows the base pattern and the definition's Requirements satisfied table, followed by one panel per setup with its pattern and its Requirements satisfied table.",
+    "Existing definitions without deploymentPattern, setups or definitionVersion validate unchanged.",
+    "Schema, validator, browser, diagrams and tests change together with a changelog entry for the framework release.",
+    "PostgreSQL Database with hostKind container shows \"Host kind: container\" above the Data tier and Operations zones, and the Multi-AZ diagram labels its two database members \"PostgreSQL engine: database engine\" and \"PostgreSQL engine: standby\".",
+    "A Multi-AZ variant that removes the Data tier zone leaves the engine under \"No zone\"; a variant that repeats an identical member fails validation, and the Multi-AZ panel shows \"Pattern for Multi-AZ cannot be drawn: see validation errors\" above its Requirements satisfied table.",
+    "A definition with two setups whose first release is 1.0.0 validates without hostKind, and a definition with setups but no deploymentPattern shows \"No deployment pattern declared\" above its setup panels.",
+    "Single-zone lists only encryption-at-rest, inherited from the definition; Multi-AZ lists encryption-at-rest and availability-target, with \"yes\" in Changed by this setup for availability-target.",
+    "A requirement from a workspace group that is not listed in .draft/workspace.yaml requirements.activeRequirementGroups is not applicable, so a setup entry for it fails validation."
+   ],
+   "actions": [
+    {
+     "id": "setups-a1",
+     "summary": "Open the Postgres definition page and see its pattern, the requirements it satisfies and each setup's requirements",
+     "user_facing": true,
+     "user_sees": "The base pattern and its requirements, then Single-zone and Multi-AZ panels each with a pattern and a Requirements satisfied table",
+     "execution": "USER_FACING"
+    },
+    {
+     "id": "setups-a2",
+     "summary": "Validate definitions with bad requirement entries, unknown setup ids and legacy deploymentConfigurations",
+     "user_facing": false,
+     "execution": "SYSTEM"
+    }
+   ],
+   "independent_because": "Technology identity only decides how many definitions exist and how acceptable use labels them; this demo adds fields to one definition and needs none of that.",
+   "sample_output": {
+    "heading": "Postgres definition with pattern, setups, requirement satisfactions, version and changelog",
+    "body": "# .draft/workspace.yaml (excerpt): activates the example product requirements group\nrequirements:\n  activeRequirementGroups:\n    - 01JEXAMPL0-RG01\n\n# requirement group 01JEXAMPL0-RG01, activation: workspace,\n# appliesTo: [software_deployment_pattern, data_store_service]; no authority, so the label is\n# the group name\n#   availability-target   \"The product must be available 99.9% of the time.\"   relatedCapability: 01JEXAMPL0-CAP2 (availability)\n#   encryption-at-rest    \"Data must be encrypted at rest.\"                    relatedCapability: 01JEXAMPL0-CAP3 (encryption at rest)\n#   data-retention        \"Data must be retained for 7 years.\"\n# availability-target canBeSatisfiedBy:\n#   - {mechanism: internalComponent, criteria: {capability: 01JEXAMPL0-CAP2}}\n#   - {mechanism: deploymentConfiguration, criteria: {capability: 01JEXAMPL0-CAP2}}\n# encryption-at-rest canBeSatisfiedBy:\n#   - {mechanism: field, key: encryptionAtRest}\n#   - {mechanism: decisionRecord, key: encryption.atRest}\n#   - {mechanism: deploymentConfiguration, criteria: {capability: 01JEXAMPL0-CAP3}}\n# data-retention canBeSatisfiedBy:\n#   - {mechanism: decisionRecord, key: dataRetention}\n# minimumSatisfactions is 1 for each; validAnswerTypes lists the mechanisms of each requirement above.\n\n# catalog: PostgreSQL Database\ntype: data_store_service\nuid: 01JEXAMPL0-PG01\nname: PostgreSQL Database\ndeliveryModel: self-managed\nserviceRole: definition\nproductName: PostgreSQL\nproductVersion: \"16\"\ndefinitionVersion: 2.3.0\nchangelog:\n  - {version: 2.3.0, date: 2026-12-15, change: minor, summary: Added the multi-az setup}\n  - {version: 2.2.0, date: 2026-10-01, change: minor, summary: First versioned release}\ndeployablePackage: {registry: github, source: example/infra-modules, version: v2.3.0, modulePath: modules/postgres}\ninternalComponents:\n  - {ref: 01JEXAMPL0-TC01, role: database engine}\n  - {ref: 01JEXAMPL0-TC02, role: backup agent}\nrequirementImplementations:\n  - requirementGroup: 01JEXAMPL0-RG01\n    requirementId: encryption-at-rest\n    status: satisfied\n    mechanism: decisionRecord\n    key: encryption.atRest\n    notes: Storage volumes and backups are encrypted with managed keys\nsetups:\n  - id: single-zone\n    name: Single-zone\n    description: One database node in one zone\n  - id: multi-az\n    name: Multi-AZ\n    description: Standby in a second zone\n    addressesQualities: [availability]\n    requirementImplementations:\n      - requirementGroup: 01JEXAMPL0-RG01\n        requirementId: availability-target\n        status: satisfied\n        mechanism: internalComponent\n        ref: 01JEXAMPL0-TC01\n        notes: Synchronous standby in a second zone; designed for 99.95% availability\ndeploymentPattern:\n  hostKind: container\n  networkZones:\n    - {id: data, name: Data tier, tier: data}\n    - {id: ops, name: Operations}\n  serviceGroups:\n    - name: database\n      members:\n        - {ref: 01JEXAMPL0-TC01, networkZone: data}\n    - name: backup\n      members:\n        - {ref: 01JEXAMPL0-TC02, networkZone: ops}\n  externalInteractions:\n    - {targetCapability: 01JEXAMPL0-CAP1, protocol: S3, purpose: backup storage, direction: outbound}\n    - {targetSystem: 01JEXAMPL0-SYS1, protocol: HTTPS, purpose: metrics and logs, direction: outbound}\n  patternVariants:\n    - setup: multi-az\n      addsMembers:\n        - {ref: 01JEXAMPL0-TC01, role: standby, networkZone: data, serviceGroup: database}\n\n$ draft validate\nOK PostgreSQL Database (01JEXAMPL0-PG01)\n\nDefinition page in the browser:\n  PostgreSQL Database                          Version 2.3.0\n  Deployment pattern\n    [base pattern diagram: \"database\" group in Data tier holding the engine,\n     \"backup\" group in Operations holding the backup agent; arrows right to\n     \"backup storage (S3)\" and \"metrics and logs (HTTPS)\"]\n    Requirements satisfied\n    Requirement                                                        | Status    | Evidence\n    Example Product Requirements / encryption-at-rest: Data must be    | satisfied | decisionRecord: encryption.atRest;\n    encrypted at rest.                                                 |           | Storage volumes and backups are encrypted\n                                                                       |           | with managed keys\n  Setup: Single-zone\n    One database node in one zone\n    [base pattern diagram]\n    Requirements satisfied\n    Requirement                                                        | Status    | Evidence                       | Changed by this setup\n    Example Product Requirements / encryption-at-rest: Data must be    | satisfied | decisionRecord: encryption.atRest; Storage volumes and backups are encrypted with managed keys | -\n    encrypted at rest.                                                 |           |                                |\n  Setup: Multi-AZ\n    Standby in a second zone\n    [pattern diagram with a standby member added to the database group]\n    Requirements satisfied\n    Requirement                                                        | Status    | Evidence                       | Changed by this setup\n    Example Product Requirements / encryption-at-rest: Data must be    | satisfied | decisionRecord: encryption.atRest; Storage volumes and backups are encrypted with managed keys | -\n    encrypted at rest.                                                 |           |                                |\n    Example Product Requirements / availability-target: The product    | satisfied | internalComponent: PostgreSQL  | yes\n    must be available 99.9% of the time.                               |           | engine; Synchronous standby in |\n                                                                       |           | a second zone; designed for    |\n                                                                       |           | 99.95% availability            |\n    Additional setup details\n      addressesQualities: availability\n  Changelog\n    Version | Date       | Change | Summary\n    2.3.0   | 2026-12-15 | minor  | Added the multi-az setup\n    2.2.0   | 2026-10-01 | minor  | First versioned release\n\nErrors:\n  setup multi-az requirementImplementations requirementId: availabilty-target\n        -> ERROR setup multi-az: unknown requirement availabilty-target in 01JEXAMPL0-RG01\n  setup single-zone requirementImplementations status: satisfied, no mechanism, ref, key or notes\n        -> ERROR setup single-zone: satisfied requirement encryption-at-rest must carry evidence\n  patternVariants setup: multi-region       -> ERROR patternVariants: unknown setup multi-region\n  definitionVersion: 2.3                    -> ERROR definitionVersion must be MAJOR.MINOR.PATCH\nLegacy:\n  definition with deploymentConfigurations  -> WARNING deprecated field deploymentConfigurations on <uid>: use setups\n\nDrawing details:\n  Component 01JEXAMPL0-TC01 is named \"PostgreSQL engine\" and 01JEXAMPL0-TC02 is named\n  \"PostgreSQL backup agent\".\n  Setup: Multi-AZ\n    Host kind: container\n    Data tier (data)\n      database\n        PostgreSQL engine: database engine\n        PostgreSQL engine: standby\n    Operations\n      backup\n        PostgreSQL backup agent: backup agent\n\nOther cases:\n  Definition with setups and no deploymentPattern:\n    Deployment pattern\n      No deployment pattern declared\n      Requirements satisfied\n        (the definition's own Requirements satisfied table)\n    Setup: Single-zone ...\n  Base deploymentPattern fails validation:\n    Deployment pattern\n      [Deployment pattern cannot be drawn: see validation errors]"
+   }
+  },
+  {
+   "id": "technology-identity",
+   "demo": 2,
+   "name": "Technology releases are separate definitions",
+   "lane_id": "slice-identity",
+   "phase": 1,
+   "value_statement": "Teams can tell which technology release a service definition describes, and acceptable use shows which releases are invested in and maintained.",
+   "demo_line": "Catalog SQL Server 2016 and SQL Server 2019 as two service definitions and see acceptable use show each one's lifecycle status.",
+   "observable": "SQL Server 2016 and SQL Server 2019 appear as two separate service definitions, and the Technology Standards page shows which one is invested in and maintained.",
+   "acceptance_criteria": [
+    "Each technology release is its own service definition with its own uid, productName and productVersion, and its own definitionVersion history (technology identity contract).",
+    "definitionVersion is independent of productVersion: SQL Server 2019 at definitionVersion 1.2.0 and SQL Server 2016 at definitionVersion 3.0.0 both validate.",
+    "A product moving from SQL Server 2016 to SQL Server 2019 changes the definition its runsOn names; it is not recorded as a new version of one definition.",
+    "A capability implementation may reference a service definition, and the Technology Standards page lists it with its lifecycleStatus.",
+    "Each implementation row shows its lifecycle status followed by its meaning: preferred (invested in and maintained), existing-only (maintained for existing use only), candidate (not yet adopted), deprecated (being phased out), retired (no longer available).",
+    "The docs and authoring skill state that technology releases are separate definitions and that definitionVersion versions the definition, not the technology.",
+    "Existing catalogs validate unchanged.",
+    "If SQL Server 2016's own lifecycleStatus is deprecated while the Relational database capability lists it as existing-only, its Technology Standards row reads \"existing-only (maintained for existing use only); definition: deprecated (being phased out)\", and Orders using it gets a warning but still renders."
+   ],
+   "actions": [
+    {
+     "id": "identity-a1",
+     "summary": "Open the Technology Standards page and see SQL Server 2016 and 2019 with their statuses",
+     "user_facing": true,
+     "user_sees": "Two SQL Server service definitions listed separately, one preferred and one existing-only",
+     "execution": "USER_FACING"
+    }
+   ],
+   "independent_because": "This demo uses today's service definitions, capability implementations and Technology Standards page, and does not need deployment patterns or setups.",
+   "sample_output": {
+    "heading": "Two SQL Server definitions and acceptable use",
+    "body": "# catalog: SQL Server 2016\ntype: data_store_service\nuid: 01JEXAMPL0-SQL16\nname: SQL Server 2016\nserviceRole: definition\nproductName: SQL Server\nproductVersion: \"2016\"\ndefinitionVersion: 3.0.0\n\n# catalog: SQL Server 2019\ntype: data_store_service\nuid: 01JEXAMPL0-SQL19\nname: SQL Server 2019\nserviceRole: definition\nproductName: SQL Server\nproductVersion: \"2019\"\ndefinitionVersion: 1.2.0\n\n# capability: Relational database\nimplementations:\n  - {ref: 01JEXAMPL0-SQL19, lifecycleStatus: preferred}\n  - {ref: 01JEXAMPL0-SQL16, lifecycleStatus: existing-only}\n\nTechnology Standards page, Relational database:\n  Implementation     | Kind               | Status\n  SQL Server 2019    | service definition | preferred (invested in and maintained)\n  SQL Server 2016    | service definition | existing-only (maintained for existing use only)\n\nA product whose data component runsOn 01JEXAMPL0-SQL16 and later moves to SQL Server 2019\nchanges runsOn to 01JEXAMPL0-SQL19 and pins a setup and version of that definition.\n\nDefinition page header:\n  SQL Server 2019       Version 1.2.0\n  (no Status line: SQL Server 2019 records no lifecycleStatus of its own; preferred is the\n   capability implementation's status, shown on the Technology Standards page above)\n\nIf SQL Server 2016 records lifecycleStatus: deprecated, a product named Orders whose data component\nrunsOn it gets:\n  WARNING Orders uses SQL Server 2016 (01JEXAMPL0-SQL16), whose lifecycleStatus is deprecated\n\nIf the product changes runsOn to SQL Server 2019 but leaves serviceUses pointing to SQL Server 2016:\n  ERROR serviceUses[0]: Orders does not consume SQL Server 2016 (01JEXAMPL0-SQL16)"
+   }
+  },
+  {
+   "id": "product-hosted-on",
+   "demo": 3,
+   "name": "Product shows hosted on, its requirements and gaps",
+   "lane_id": "slice-pattern",
+   "phase": 2,
+   "value_statement": "Anyone viewing a product sees which service hosts its data, and sees each of the product's applicable requirements marked as met by the product, met by the service it pinned, or a gap.",
+   "demo_line": "Open the orders app's SDP page, see its data component hosted on Postgres with the Postgres pattern drawn, see its requirements marked met by itself, met by Postgres or a gap, and click through to the pinned setup.",
+   "observable": "The orders app's page shows its data component hosted on Postgres and lists its applicable requirements, each marked met by itself, met by Postgres at the pinned version and setup, or a gap.",
+   "acceptance_criteria": [
+    "A data or product component runsOn, a service group substrate and a service group exposedThrough each draw the named definition's pattern at render time, using the pinned setup's variant or the base pattern when no setup is pinned.",
+    "substrate, runsOn and exposedThrough stay string uids or lists; a v1.29.0 product file validates unchanged, and the product's SDP file is not rewritten.",
+    "serviceUses pins a definitionVersion and a setup id, following the consumption contract. The product's requirements come from RequirementGroups, not from a separate needs list.",
+    "On the product's SDP page, the data component shows \"hosted on <definition name>\" as a link that opens the definition page at the pinned setup panel.",
+    "The product's Requirements section lists each applicable requirement with Applies to and Status: \"Met by itself\", \"Met by <definition name> <version>, <setup name>\", or \"Gap\", and ends with the gap count.",
+    "Applicable requirements are those from always-on and activated workspace RequirementGroups that apply to the product's SDP and its placed data and product components; requirements recorded not-applicable are left out.",
+    "The product shows \"Met by <definition name> <version>, <setup name>\" when its requirementImplementations entry for that requirement, with an allowed mechanism from canBeSatisfiedBy and validAnswerTypes, references the consumed service definition and the pinned setup provides the requirement's capability (relatedCapability, or the mechanism criteria capability); minimumSatisfactions still applies.",
+    "The product's Services used table shows Definition, Version pinned, Current version, Setup and Requirements met.",
+    "No confirmation field or approval step exists for the pin or the drawn pattern; values written by a person and values written by an AI that read the product repository are validated and shown the same way (D8).",
+    "A definition without a deploymentPattern is drawn as today, as an empty container, and its hosted-on link still opens its page.",
+    "The hosted-on link carries the product SDP uid, so the definition page shows 'Pinned by <product name>' and the Requirements of <product name> table; opened without it, the page shows neither.",
+    "A leading v is ignored when comparing versions.",
+    "Orders, whose SDP lists Orders data in serviceGroups[].deployableObjects, opens the definition with ?product=01JEXAMPL0-SD01; an unknown product uid shows \"Product <uid> does not consume this definition\" and no product requirements.",
+    "Orders pinned to Multi-AZ shows availability-target met by PostgreSQL Database 2.3.0, Multi-AZ, encryption-at-rest met by itself, and data-retention as a gap, ending with \"1 gap\".",
+    "Billing pinned to Single-zone shows encryption-at-rest met by PostgreSQL Database 2.3.0, Single-zone, and availability-target and data-retention as gaps, ending with \"2 gaps\".",
+    "An Orders service group that omits exposedThrough and follows a reference architecture whose load-balancer slot is filled by Example Load Balancer draws that load balancer and can pin one of its setups.",
+    "Every \"hosted on <definition name>\" line is a link over the whole line, in the component list and in the deployment diagram; the consumer diagram shows the \"Host kind: ...\" line above the pattern zones."
+   ],
+   "actions": [
+    {
+     "id": "hosted-a1",
+     "summary": "Open the orders SDP page and see the data component hosted on Postgres with the pattern drawn, and the Requirements list",
+     "user_facing": true,
+     "user_sees": "The data component labelled hosted on PostgreSQL Database, and a Requirements table marking each requirement met by itself, met by Postgres, or a gap",
+     "execution": "USER_FACING"
+    },
+    {
+     "id": "hosted-a2",
+     "summary": "Click hosted on PostgreSQL Database and see the pinned Multi-AZ setup with Orders' requirements",
+     "user_facing": true,
+     "user_sees": "The Multi-AZ setup panel highlighted, marked pinned by the orders app, with Orders' requirements and the data-retention gap",
+     "execution": "USER_FACING"
+    }
+   ],
+   "sample_output": {
+    "heading": "Orders app pinned to Postgres Multi-AZ, with its requirements",
+    "body": "# orders data component\ntype: data_component\nuid: 01JEXAMPL0-DC01\nname: Orders data\nrunsOn: 01JEXAMPL0-PG01\n\n# .draft/sdp.yaml in the orders repository\ntype: software_deployment_pattern\nuid: 01JEXAMPL0-SD01\nname: Orders\nowner: {team: orders-team}\nserviceGroups:\n  - name: orders\n    deployableObjects:\n      - {ref: 01JEXAMPL0-DC01}\nserviceUses:\n  - {definition: 01JEXAMPL0-PG01, version: 2.3.0, setup: multi-az}\nrequirementImplementations:\n  - requirementGroup: 01JEXAMPL0-RG01\n    requirementId: encryption-at-rest\n    status: satisfied\n    mechanism: field\n    key: encryptionAtRest\n    notes: Orders data is stored only on encrypted volumes\n  - requirementGroup: 01JEXAMPL0-RG01\n    requirementId: availability-target\n    status: satisfied\n    mechanism: deploymentConfiguration\n    ref: 01JEXAMPL0-PG01\n    criteria: {capability: 01JEXAMPL0-CAP2}\n    notes: Availability comes from the pinned PostgreSQL Database setup\n# Orders' applicable requirements from 01JEXAMPL0-RG01: availability-target, encryption-at-rest,\n# data-retention. Orders records its own evidence for encryption-at-rest and references PostgreSQL\n# Database for availability-target. It records no evidence for data-retention.\n\nOrders SDP page:\n  Orders data\n    hosted on PostgreSQL Database        <- link to the definition page, Multi-AZ panel\n  Deployment diagram:\n    Before: [ PostgreSQL Database ]  empty box around Orders data\n    After:  [ PostgreSQL Database\n                hosted on PostgreSQL Database\n                Orders data\n                Host kind: container\n                Data tier (data)\n                  database: PostgreSQL engine: database engine | PostgreSQL engine: standby\n                Operations\n                  backup: PostgreSQL backup agent: backup agent ]\n                --> backup storage (S3)\n                --> metrics and logs (HTTPS)\n  Requirements\n  Requirement                                                        | Applies to | Status\n  Example Product Requirements / availability-target: The product    | Orders     | Met by PostgreSQL Database 2.3.0, Multi-AZ\n  must be available 99.9% of the time.                               |            |\n  Example Product Requirements / encryption-at-rest: Data must be    | Orders     | Met by itself\n  encrypted at rest.                                                 |            |\n  Example Product Requirements / data-retention: Data must be        | Orders     | Gap\n  retained for 7 years.                                              |            |\n  1 gap\n  Services used\n  Definition           | Version pinned | Current version | Setup    | Requirements met\n  PostgreSQL Database  | 2.3.0          | 2.3.0           | multi-az | 1\n\nLink: ?product=01JEXAMPL0-SD01#setup=multi-az\n\nAfter clicking \"hosted on PostgreSQL Database\", the definition page opens at:\n  Setup: Multi-AZ                                   (highlighted)\n  Pinned by Orders\n  Requirements satisfied\n    (the Multi-AZ table from Demo 1: encryption-at-rest and availability-target)\n  Requirements of Orders\n  Requirement                                                        | Applies to | Status\n  Example Product Requirements / availability-target: The product must be available 99.9% of the time.            | Orders     | Met by PostgreSQL Database 2.3.0, Multi-AZ\n  Example Product Requirements / encryption-at-rest: Data must be encrypted at rest.             | Orders     | Met by itself\n  Example Product Requirements / data-retention: Data must be retained for 7 years.                 | Orders     | Gap\n  Gap: Example Product Requirements / data-retention is met neither by Orders nor by\n  PostgreSQL Database 2.3.0, Multi-AZ\n\nA second product, Billing, pins single-zone. Its SDP records these requirementImplementations:\n  - {requirementGroup: 01JEXAMPL0-RG01, requirementId: availability-target, status: satisfied,\n     mechanism: deploymentConfiguration, ref: 01JEXAMPL0-PG01,\n     criteria: {capability: 01JEXAMPL0-CAP2}}\n  - {requirementGroup: 01JEXAMPL0-RG01, requirementId: encryption-at-rest, status: satisfied,\n     mechanism: deploymentConfiguration, ref: 01JEXAMPL0-PG01,\n     criteria: {capability: 01JEXAMPL0-CAP3}}\nSingle-zone provides encryption at rest but not availability, so availability-target is a gap.\n  Requirements\n  Example Product Requirements / availability-target: The product must be available 99.9% of the time.   | Billing | Gap\n  Example Product Requirements / encryption-at-rest: Data must be encrypted at rest.    | Billing | Met by PostgreSQL Database 2.3.0, Single-zone\n  Example Product Requirements / data-retention: Data must be retained for 7 years.        | Billing | Gap\n  2 gaps\n\nOther cases:\n  Orders consumes PostgreSQL Database but has no applicable requirements:\n    Requirements\n    No applicable requirements\n    No gaps\n  Orders records availability-target as not-compliant in its entry referencing PostgreSQL\n  Database, while pinned to Multi-AZ:\n    Example Product Requirements / availability-target: ... | Orders | Met by PostgreSQL Database 2.3.0, Multi-AZ (product records not-compliant)\n  Orders removes its availability-target entry referencing PostgreSQL Database, while pinned to\n  Multi-AZ (Multi-AZ still provides availability):\n    Example Product Requirements / availability-target: ... | Orders | Gap\n  Orders pins PostgreSQL Database 2.1.0, which is not recorded (invalid pin):\n    PostgreSQL Database: invalid service pin; run draft validate      <- directly below Services used\n  Orders pins version 2.3.0 but no setup, and 2.3.0 is not stored (current 3.0.0):\n    link: ?version=2.3.0\n    definition page, directly above Deployment pattern:\n      Requirement satisfactions for version 2.3.0 are not stored; showing version 3.0.0"
+   }
+  },
+  {
+   "id": "version-change-impact",
+   "demo": 4,
+   "name": "Version change shows impact while pinned products stay",
+   "lane_id": "slice-pattern",
+   "phase": 3,
+   "value_statement": "Before changing a service definition, the infrastructure team sees every product and owner affected, and products keep what they pinned until they adopt the new version.",
+   "demo_line": "Publish a new Postgres version that drops the Multi-AZ availability satisfaction, list the consuming products, owners and the requirements they rely on, and check that a pinned product still shows its pinned satisfactions.",
+   "observable": "After Postgres publishes a new version, the impact list shows every consuming product, its owner, what it pinned and the requirements it relies on, flagging dropped ones, while a pinned product still shows its pinned version's satisfactions.",
+   "acceptance_criteria": [
+    "draft impact <uid> lists each consuming product once with its owner, link, pinned version and pinned setup, following direct links and edge services inherited from a followed reference architecture (impact contract).",
+    "The definition's browser page shows the same table in a Consuming products section.",
+    "Publishing a new definitionVersion changes no product file and no product's serviceUses pin.",
+    "A product pinned to the earlier version still draws that version's setup and, on its Requirements list and click-through, sees that version's requirement satisfactions, as decided in D12.",
+    "The impact list has a RELIES ON column naming the requirements each product relies on that definition for; a requirement dropped from the pinned setup in the current version is followed by \"(dropped in <current version>)\".",
+    "A product that pins no version follows the current definitionVersion and is shown as \"- (follows current)\" in the impact list.",
+    "DRAFT provides the consumer impact list through draft impact; it produces and sends no notices (D13). The infrastructure team includes the impact list in its pull request and lets consuming owners know through its own channels; DRAFT does not automate that.",
+    "Zero consumers prints the header and \"0 consuming products\" with exit 0; an unknown uid or a uid that is not a service definition exits 1 with an error.",
+    "draft impact --format json prints definition, definitionVersion and consumers with product, owner, links, version, setup and reliesOn (impact contract).",
+    "When the pinned version is older than the current one, the click-through setup panel title adds '(version <pinned>)' and the definition page shows 'Current version: <current>'.",
+    "Pinning PostgreSQL Database to 2.1.0, which is neither current nor in its changelog, fails validation; draft impact still lists that product and writes a warning to stderr.",
+    "After Postgres 3.0.0 drops availability-target from Multi-AZ, Orders pinned to 2.3.0 multi-az shows \"Example Product Requirements / availability-target (dropped in 3.0.0)\" in RELIES ON and still shows availability-target met by PostgreSQL Database 2.3.0, Multi-AZ; after Orders adopts 3.0.0, availability-target is a gap."
+   ],
+   "actions": [
+    {
+     "id": "impact-a1",
+     "summary": "Run draft impact for the Postgres definition and see consuming products, owners, pins and the requirements they rely on",
+     "user_facing": true,
+     "user_sees": "A table of consuming products with owner, link, pinned version, setup and relied-on requirements, with dropped ones flagged",
+     "execution": "USER_FACING"
+    },
+    {
+     "id": "impact-a2",
+     "summary": "Open the orders SDP page after the new Postgres version and see its pinned version unchanged",
+     "user_facing": true,
+     "user_sees": "Services used showing version pinned 2.3.0 while the current version is 3.0.0, and availability still met by the pinned version",
+     "execution": "USER_FACING"
+    }
+   ],
+   "sample_output": {
+    "heading": "Postgres 3.0.0 published, orders still pinned to 2.3.0",
+    "body": "# PostgreSQL Database after the change\ndefinitionVersion: 3.0.0\nchangelog:\n  - version: 3.0.0\n    date: 2026-12-29\n    change: major\n    summary: Multi-AZ no longer satisfies availability-target (standby moved to the same zone)\n  - version: 2.3.0\n    date: 2026-12-15\n    change: minor\n    summary: Added the multi-az setup\n    requirementImplementations:\n      - {requirementGroup: 01JEXAMPL0-RG01, requirementId: encryption-at-rest, status: satisfied,\n         mechanism: decisionRecord, key: encryption.atRest,\n         notes: Storage volumes and backups are encrypted with managed keys}\n    setups:\n      - {id: single-zone, name: Single-zone, description: One database node in one zone}\n      - id: multi-az\n        name: Multi-AZ\n        description: Standby in a second zone\n        addressesQualities: [availability]\n        requirementImplementations:\n          - {requirementGroup: 01JEXAMPL0-RG01, requirementId: availability-target, status: satisfied,\n             mechanism: internalComponent, ref: 01JEXAMPL0-TC01,\n             notes: Synchronous standby in a second zone; designed for 99.95% availability}\nsetups:\n  - id: single-zone\n    name: Single-zone\n    description: One database node in one zone\n  - id: multi-az\n    name: Multi-AZ\n    description: Standby in the same zone\n    requirementImplementations:\n      - {requirementGroup: 01JEXAMPL0-RG01, requirementId: availability-target, status: not-compliant,\n         notes: Standby now runs in the same zone}\n\n$ draft impact 01JEXAMPL0-PG01\nPRODUCT            OWNER          LINK                     VERSION PINNED       SETUP        RELIES ON\nexample/billing    billing-team   data component runsOn    2.3.0                single-zone  Example Product Requirements / encryption-at-rest\nexample/orders     orders-team    data component runsOn    2.3.0                multi-az     Example Product Requirements / availability-target (dropped in 3.0.0)\nexample/storefront web-team       data component runsOn    - (follows current)  -            Example Product Requirements / encryption-at-rest\n3 consuming products\n\nStorefront pins no setup, so only the definition's own satisfactions count for it. Its\nrequirementImplementations entry for encryption-at-rest has status satisfied, mechanism\ndeploymentConfiguration, ref 01JEXAMPL0-PG01 and criteria {capability: 01JEXAMPL0-CAP3}.\nIt follows the current version, so nothing is marked dropped.\n\nOrders SDP page after 3.0.0:\n  Services used\n  Definition           | Version pinned | Current version | Setup    | Requirements met\n  PostgreSQL Database  | 2.3.0          | 3.0.0           | multi-az | 1\n  Requirements\n  Example Product Requirements / availability-target: The product must be available 99.9% of the time.  | Orders | Met by PostgreSQL Database 2.3.0, Multi-AZ\n  Example Product Requirements / encryption-at-rest: Data must be encrypted at rest.   | Orders | Met by itself\n  Example Product Requirements / data-retention: Data must be retained for 7 years.       | Orders | Gap\n  Click-through opens Multi-AZ as stored for 2.3.0, which still satisfies availability-target.\n\nOrders adopts 3.0.0 by changing its pin to version 3.0.0:\n  Example Product Requirements / availability-target: The product must be available 99.9% of the time.  | Orders | Gap\n  2 gaps\n\nIf the infrastructure team did not store 2.3.0 (D12 fallback):\n  Requirement satisfactions for version 2.3.0 are not stored; showing version 3.0.0\n\n$ draft impact 01JEXAMPL0-PG01 --format json\n{\"definition\": \"01JEXAMPL0-PG01\", \"definitionVersion\": \"3.0.0\", \"consumers\": [\n  {\"product\": \"example/billing\", \"owner\": \"billing-team\", \"links\": [\"data component runsOn\"],\n   \"version\": \"2.3.0\", \"setup\": \"single-zone\",\n   \"reliesOn\": [{\"requirementGroup\": \"01JEXAMPL0-RG01\", \"requirementId\": \"encryption-at-rest\", \"droppedIn\": null}]},\n  {\"product\": \"example/orders\", \"owner\": \"orders-team\", \"links\": [\"data component runsOn\"],\n   \"version\": \"2.3.0\", \"setup\": \"multi-az\",\n   \"reliesOn\": [{\"requirementGroup\": \"01JEXAMPL0-RG01\", \"requirementId\": \"availability-target\", \"droppedIn\": \"3.0.0\"}]},\n  {\"product\": \"example/storefront\", \"owner\": \"web-team\", \"links\": [\"data component runsOn\"],\n   \"version\": null, \"setup\": null,\n   \"reliesOn\": [{\"requirementGroup\": \"01JEXAMPL0-RG01\", \"requirementId\": \"encryption-at-rest\", \"droppedIn\": null}]}]}\n\nDefinition page section order after 3.0.0:\n  Deployment pattern (base pattern, Requirements satisfied, setup panels), Changelog,\n  Consuming products (the same table as draft impact, ending with \"3 consuming products\")"
+   }
+  }
+ ],
+ "edges": [
+  {
+   "from": "pattern-and-setups",
+   "to": "product-hosted-on",
+   "label": "Pattern and setups to show",
+   "intent": "A product can only draw a definition's pattern, link to its setup and count its requirement satisfactions after definitions carry the pattern and named setups with their requirement satisfactions."
+  },
+  {
+   "from": "product-hosted-on",
+   "to": "version-change-impact",
+   "label": "Pinned versions and setups",
+   "intent": "The impact list shows the version and setup each product pinned, which products record through the pin added for the click-through."
+  }
+ ],
+ "shared_contract": [
+  {
+   "name": "deploymentPattern",
+   "kind": "schema",
+   "owner_slice": "slice-pattern",
+   "consumers": [
+    "slice-pattern"
+   ],
+   "value_or_signature": "groups, logical zones, external interactions, variants per setup (D1)",
+   "notes": "Embedded on service definitions. Cloud-neutral. Full shape: this contract; example: Demo 1 sample output.",
+   "schema_format": "yaml",
+   "schema": "# Optional field on runtime_service, data_store_service, network_service and host definitions.\n# Allowed only when the effective serviceRole is definition: an explicit serviceRole, or, when\n# serviceRole is absent, the role implied by the object's location under today's rules.\n# Validation reports an error if deploymentPattern appears on an instance, on a deprecated ai_gateway,\n# or on any other type.\n\ndeploymentPattern:\n  networkZones:                 # logical tiers, not deployment targets; optional\n    - id: string                # unique within the pattern\n      name: string\n      tier: frontend | application | data      # optional\n      description: string       # optional\n  serviceGroups:                # optional\n    - name: string              # unique within the pattern\n      scalingUnit: string       # optional\n      members:                  # optional\n        - ref: uid              # must be listed in this definition's internalComponents\n          role: string          # optional\n          networkZone: string   # optional; a networkZones id in this pattern\n          configuration: string # optional; a configuration id on the referenced technology component\n  externalInteractions:         # optional; embedded, never relationship objects\n    - targetCapability: uid     # exactly one of targetCapability or targetSystem\n      targetSystem: uid\n      protocol: string          # a listener protocol value (REST, HTTPS, SQL, S3, ...)\n      purpose: string\n      direction: outbound | inbound            # optional; omitted means outbound\n  patternVariants:              # optional; at most one variant per setup\n    - setup: string             # an id in this definition's setups (see the setups contract)\n      addsMembers:              # optional\n        - ref, role?, networkZone?, configuration?   # member fields as above\n          serviceGroup: string  # required; name of the pattern serviceGroup that receives the member\n      removesMembers:           # optional\n        - uid                   # removes every member with this ref, in every group\n        - {ref: uid, serviceGroup?: string, role?: string}   # or only members matching these\n      addsZones: [networkZone]  # optional\n      removesZones: [string]    # optional; networkZones ids. Members in a removed zone lose networkZone.\n      addsExternalInteractions: [externalInteraction]       # optional\n      removesExternalInteractions:                          # optional\n        - {targetCapability | targetSystem, protocol}   # removes every interaction with that target and protocol\n# Variants apply to the base pattern: removals first, then additions.\n# No deploymentTarget anywhere in the pattern. A definition is never a relationship endpoint.\n# Default setup: when a consumer pins no setup, the base pattern is drawn with no patternVariants\n# applied, and only the definition's own requirement satisfactions count for that consumer.\n\n# Where it is shown: the definition's own page in the generated browser, and generate_diagram.py\n# output for the definition. The page shows the base pattern, then one panel per setup, titled with\n# the setup name, holding that setup's pattern (its variant applied) and that setup's Requirements satisfied table.\n\n# Variant validation\n#  - patternVariants[].configuration (the Map 1 name) is not accepted; the key is setup.\n#  - A variant whose setup is not an id in this definition's setups is a validation error.\n#  - Both removals and additions are checked. A removal that matches nothing in the base pattern\n#    is a validation error, for removesMembers, removesZones and removesExternalInteractions.\n#  - removesExternalInteractions matches by exactly one target (targetCapability or targetSystem)\n#    and protocol, and removes all matches regardless of purpose or direction.\n#  - addsZones is an error if the zone id already exists after removals or is repeated in addsZones.\n#  - addsMembers is an error if its member names a networkZone that does not exist after removals and additions,\n#    or has no serviceGroup or names a group that does not exist.\n#  - Base pattern members naming a nonexistent zone are also errors. A variant with an error is not drawn.\n\n# Requirements exempted on a definition carrying deploymentPattern\n#  The complete list is:\n#   - requirement-group-runtime-service: runtime-substrate (it demands a specific Host Standard,\n#     which would tie the definition to one cloud; the consuming product chooses the host)\n#   - requirement-group-draft-soc2: C1.data-classification\n#   - requirement-group-draft-nist-csf: PR.DS.data-classification\n#  Data classification is exempted because it depends on the data a consumer stores; the\n#  consumer's data_component already requires dataClassification.\n#  Availability and failure domain are NOT exempted: they are architecture, and the definition\n#  states them through its own requirementImplementations, its setups (a setup with\n#  addressesQualities: [availability] or a setup requirementImplementations entry for\n#  availability) and decision records (see Availability and failure domain below).\n#  The pattern names no specific host or environment network placement; its zones are logical tiers.\n#  Every other requirement applies as it does today. Definitions without deploymentPattern and\n#  instances keep all of today's requirements.\n\n# Drawing external interactions on the definition's own diagram\n#  - outbound (or omitted direction): arrows leave the definition's pattern to the right, into the\n#    External interactions lane.\n#  - inbound: arrows start in an Inbound external interactions lane on the left and point into the\n#    definition's pattern.\n#  - each interaction is its own small box labelled \"<purpose> (<protocol>)\", in declared order.\n\n# Required fields, references and host kind\n#  - hostKind: optional field directly under deploymentPattern; one of virtual_machine | container |\n#    managed_service | bare_metal | serverless. It is the same for every setup. Each pattern diagram\n#    shows \"Host kind: <hostKind>\" above its zones (underscores shown as spaces), or\n#    \"Host kind: not stated\" when absent. Zones are drawn inside the pattern below that line.\n#    An empty deploymentPattern ({}) draws an empty container that still shows \"Host kind: not stated\".\n#    The same \"Host kind: ...\" line is drawn above the zones wherever the pattern is drawn, including\n#    inside a consuming product's deployment diagram.\n#  - Required fields: networkZones need id and name; serviceGroups need name; members need ref;\n#    externalInteractions need exactly one of targetCapability or targetSystem, plus protocol and\n#    purpose; patternVariants need setup. Fields marked optional may be omitted. Every other field\n#    named above as required applies to variant additions too. A missing required field, an empty\n#    required string or an unknown key anywhere in deploymentPattern is a validation error naming\n#    the field.\n#  - Duplicate zone ids, duplicate group names, two variants for one setup, and two members in one\n#    group with the same ref and the same effective role, zone and configuration are validation\n#    errors. The same ref may appear twice in one group when the roles differ, such as database\n#    engine and standby.\n#  - targetCapability must name a catalog capability; targetSystem must name a catalog system.\n#    protocol is one of the listener protocol values: REST, gRPC, GraphQL, WebSocket, AMQP, SMTP,\n#    SQL, Redis, Kafka, SQS, SNS, S3, DynamoDB, HTTP, HTTPS, TCP, UDP, other.\n#    A member's configuration must be a configuration id on the referenced component; when omitted,\n#    the member uses the configuration of that internalComponents entry, if any. A missing target,\n#    a target of the wrong type, an unsupported protocol or an unknown configuration is a\n#    validation error naming the field and value.\n# \n# Cloud-neutral check\n#  - The pattern rejects structural fields for concrete placement, including deploymentTarget, host,\n#    server, cloud, region, environment and networkPlacement, as unknown keys.\n#  - Free-text names, descriptions, roles and purposes must also be cloud-neutral. The infrastructure\n#    team checks free text in the pull request; DRAFT does not scan free text for provider names,\n#    because standard protocol names such as S3 and SQS remain valid.\n#  - Any present deploymentPattern, including an empty one ({}), applies the three exemptions of D4.\n#    The empty pattern draws an empty container.\n# \n# Availability and failure domain\n#  - Availability is satisfied by at least one current setup or legacy entry with\n#    addressesQualities containing availability, by a setup requirementImplementations entry with\n#    status satisfied for the availability requirement, by a definition requirementImplementations\n#    entry with status satisfied for it, or by the existing decisionRecord with key\n#    availabilityModel.\n#  - Failure domain is satisfied by the existing decisionRecord with key failureDomain, by a\n#    definition or setup requirementImplementations entry with status satisfied for the\n#    failure-domain requirement, or when the definition has at least one setup and every current\n#    setup records a satisfied failure-domain entry. If none holds, validation reports the existing\n#    unmet failure-domain requirement naming the definition.\n#\n# Drawing zones, groups and members\n#  - Zones are drawn in declared order, labelled with the zone name, followed by \" (<tier>)\" when\n#    tier is set. An empty zone is still drawn as an empty box. A zone's description is catalog text\n#    only: it is not drawn on any diagram and not shown on the definition page.\n#  - A service group is drawn as a box labelled with its name, followed by \" (scaling unit: <value>)\"\n#    when scalingUnit is set. When a group has members in several zones, that group box appears once\n#    in each of those zones, holding only that zone's members, in declared order.\n#  - Members without a networkZone are drawn in a final \"No zone\" area, inside their group box.\n#    A group with no members is drawn as an empty group box in that area. The area is omitted when\n#    it would contain nothing.\n#  - A member shows \"<referenced component name>: <role>\". Its effective role is the member's role,\n#    else the internalComponents role, else no role, in which case only the component name is shown.\n#    If it has an effective configuration, the label adds \" [configuration: <id>]\".\n#    External interaction arrows leave from or enter the outer boundary of the whole pattern; the\n#    target uid is not part of the interaction label.\n#  - generate_diagram.py writes the base pattern and one additional diagram for each setup, in\n#    declared order, titled \"<definition name>: base pattern\" or \"<definition name>: <setup name>\".\n#    A setup without a variant gets a copy of the base pattern under its own title.\n# \n# Additional variant rules\n#  - A structured removesMembers entry matches a base member when every field it gives is exactly\n#    equal to that member's ref, service group and effective role. Matching is case-sensitive.\n#  - Removing a zone clears networkZone from its remaining members. Re-adding a zone with the same id\n#    later in the same variant creates that zone again but does not restore those members to it;\n#    only members listed in addsMembers can enter the new zone.\n#  - Added members and external interactions are appended after the remaining ones. An added member\n#    that duplicates a member in the same group under the duplicate rule above is a validation error.\n#    The same check applies to an added external interaction with the same target, protocol, purpose\n#    and effective direction as another.\n#  - When a variant has an error, the definition page, generate_diagram.py and every product pinned\n#    to that setup draw a box reading \"Pattern for <setup name> cannot be drawn: see validation\n#    errors\". No base pattern is substituted. The setup's Requirements satisfied table is still shown.\n# Availability and failure-domain requirements (which ids count)\n#  - A definition's availability requirements are the requirements applicable to it that are met today\n#    by a deploymentConfiguration with addressesQualities containing availability, or whose id is\n#    availability, ha-replication-mechanism or resilience-model, or that are satisfied by a\n#    decisionRecord with key availabilityModel or resilienceModel. In v1.29.0 these are\n#    DRAFT Service Behavior / availability (self-managed runtime_service and network_service),\n#    DRAFT DataStoreService / ha-replication-mechanism (self-managed data_store_service),\n#    DRAFT PaaS Delivery / resilience-model (deliveryModel paas) and DRAFT Appliance Delivery /\n#    resilience-model (deliveryModel appliance).\n#  - A definition's failure-domain requirements are the requirements applicable to it whose id is\n#    failure-domain. In v1.29.0 these are DRAFT Service Behavior / failure-domain (self-managed\n#    runtime_service and network_service) and DRAFT PaaS Delivery, SaaS Delivery and Appliance\n#    Delivery / failure-domain.\n#  - Workspace compliance requirements about availability (for example SOC 2 / A1) are ordinary\n#    requirements: they are not part of the availability check above.\n#  - Each applicable availability requirement and each applicable failure-domain requirement is\n#    checked on its own, for the definition as a whole.\n#\n# Availability and failure domain: precedence and setups\n#  - A definition requirementImplementations entry with status not-compliant or not-applicable for an\n#    availability or failure-domain requirement means that requirement is not satisfied by the\n#    definition, whatever automatic evidence, addressesQualities or legacy entry exists. It is then\n#    satisfied for the definition only if at least one current setup (or legacy entry) has it in its\n#    effective satisfactions.\n#  - Otherwise the rules above apply. One setup (or legacy entry) that has the requirement in its\n#    effective satisfactions satisfies the definition's check; the clause \"every current setup records\n#    a satisfied failure-domain entry\" is one more way to satisfy it, not an extra condition.\n#  - A setup's own not-compliant or not-applicable entry removes the requirement only from that\n#    setup's effective satisfactions. It makes the definition fail the check only when nothing else\n#    satisfies it: no definition-level satisfaction, and no other setup whose effective satisfactions\n#    include it.\n#  - addressesQualities never satisfies a failure-domain requirement; it satisfies only requirements\n#    whose canBeSatisfiedBy includes deploymentConfiguration with that quality.\n#\n# Exempted requirements recorded explicitly\n#  - The three exempted requirements are not applicable to a definition carrying deploymentPattern.\n#    A requirementImplementations entry for one of them, on the definition or in a setup, is a\n#    validation error naming the requirement, as for any requirement that is not applicable.\n#\n# Invalid base pattern, repeated internal components\n#  - When the base deploymentPattern itself fails validation, the definition page and\n#    generate_diagram.py draw a box reading \"Deployment pattern cannot be drawn: see validation\n#    errors\" in place of the base pattern, and every setup panel and every consuming product draws\n#    \"Pattern for <setup name> cannot be drawn: see validation errors\" (or the same base message when\n#    no setup is pinned). Requirements satisfied tables are still shown.\n#  - If internalComponents lists the same component more than once, a pattern member that omits role\n#    or configuration inherits them from the first of those entries.\n#  - The duplicate-member check compares effective values: a member's role, else the inherited\n#    internalComponents role; a member's configuration, else the inherited one.\n"
+  },
+  {
+   "name": "setups",
+   "kind": "schema",
+   "owner_slice": "slice-pattern",
+   "consumers": [
+    "slice-pattern"
+   ],
+   "value_or_signature": "named setups, each with requirementImplementations recording the requirements it satisfies (D5)",
+   "notes": "Replaces deploymentConfigurations on definitions; legacy entries load with a warning. No fixed list of topics.",
+   "schema_format": "yaml",
+   "schema": "# Named setups on a service definition (runtime_service, data_store_service, network_service, host\n# with effective serviceRole definition). setups replaces deploymentConfigurations on definitions.\nsetups:                                   # optional list\n  - id: string                            # unique within the definition, e.g. single-zone, multi-az\n    name: string                          # shown as the panel title, e.g. Multi-AZ\n    description: string\n    addressesQualities: [availability | scalability | recoverability]   # optional, as today\n    addsInternalComponents: [...]         # optional, as today\n    addsExternalInteractions: [...]       # optional, as today\n    addsNotes: {...}                      # optional, as today\n    notes: {...}                          # optional, as today\n    requirementImplementations:           # optional; the requirements this setup satisfies, with evidence\n      - requirementGroup: uid             # required; a requirement_group\n        requirementId: string             # required; a requirement id in that group\n        status: satisfied | not-applicable | not-compliant    # required\n        mechanism: technologyComponent | technologyComponentConfiguration | deploymentConfiguration\n                   | relationship | internalComponent | decisionRecord | field      # optional\n        key: string                       # optional; field name or decision record key\n        equals: any                       # optional; value a field must hold\n        criteria: {...}                   # optional\n        ref: uid                          # optional; the component, relationship or decision record\n        notes: string                     # optional; plain-text evidence shown to readers\n\n# There is no fixed list of topics. A setup records only the requirements that apply to the\n# definition and that the setup meets or changes. Disaster recovery, backup, resiliency and\n# performance are not built-in topics: they appear only when a requirement group asks for them.\n\n# Requirements and where they come from\n#  - Requirements come from RequirementGroups. A group with activation: always applies by object\n#    type. A group with activation: workspace applies only when its uid is listed in\n#    .draft/workspace.yaml under requirements.activeRequirementGroups.\n#  - A requirement is applicable to a definition when its group applies to the definition's type\n#    and is active, and its applicability condition (if any) holds for the definition.\n#  - requirementImplementations on the definition itself records what the definition satisfies in\n#    every setup, exactly as today. A setup's requirementImplementations records what that setup\n#    satisfies or changes.\n\n# Effective satisfactions of a setup (used by the definition page, products and impact)\n#  - Start with the definition's own satisfied evidence: its requirementImplementations entries\n#    with status satisfied, and requirements met by today's automatic evidence (a field, decision\n#    record, relationship or internal component that meets the requirement).\n#  - A setup with addressesQualities containing a quality counts as satisfied evidence for a\n#    requirement whose canBeSatisfiedBy includes mechanism deploymentConfiguration with\n#    criteria.quality equal to that quality (today's rule for deployment configurations).\n#  - Then apply the setup's own requirementImplementations for the same requirementGroup and\n#    requirementId: satisfied adds it; not-compliant or not-applicable removes it for that setup.\n#  - The result is the setup's effective satisfactions: requirements with status satisfied.\n#  - A definition with no setups has one set of satisfactions: its own.\n\n# Validation of setup requirementImplementations\n#  - requirementGroup must name a requirement_group in the catalog, and requirementId must be a\n#    requirement id in that group; otherwise a validation error naming the setup and the value.\n#  - The requirement must be applicable to the definition (group applies to its type and is\n#    active). An entry for a requirement that is not applicable is a validation error naming the\n#    setup, the group and the requirement id.\n#  - status must be satisfied, not-applicable or not-compliant; mechanism, when present, must be\n#    one of the seven values above. not-applicable is allowed only when the requirement has\n#    naAllowed: true.\n#  - Two entries in one setup for the same requirementGroup and requirementId are a validation\n#    error.\n#  - An entry with status satisfied and no mechanism, ref, key or notes is a validation error:\n#    a satisfaction must carry evidence.\n\n# Legacy deploymentConfigurations\n#  - On a definition, deploymentConfigurations still loads and validates with the warning\n#    \"WARNING deprecated field deploymentConfigurations on <uid>: use setups\". Each entry is read as a\n#    setup with the same id, name, description and other fields, and no requirementImplementations.\n#  - A definition that has both setups and deploymentConfigurations is a validation error.\n#  - On instances, deploymentConfigurations is unchanged and gets no warning.\n#  - The availability requirement stays satisfied by a setup or legacy entry whose\n#    addressesQualities contains availability, exactly as deployment configurations satisfy it today.\n#  - For a definition using legacy deploymentConfigurations, patternVariants and serviceUses use\n#    those entries exactly as they use setups. A legacy entry that contains requirementImplementations\n#    is a validation error: move the entry to setups.\n\n# Definition page (generated browser)\n#  - \"Deployment pattern\" section: the base pattern diagram.\n#  - \"Requirements satisfied\" table directly below the base pattern (or directly below\n#    \"No deployment pattern declared\" when the definition has setups but no deploymentPattern; a\n#    definition with neither deploymentPattern nor setups shows the table only when it has\n#    satisfactions or recorded entries of its own): Requirement | Status | Evidence,\n#    listing the definition's own satisfactions (those that hold in every setup), in requirement\n#    group order, then declared requirement order. Entries recorded not-compliant or not-applicable\n#    on the definition are listed too, with their status. Omitted only when the definition has no\n#    satisfactions of its own and no not-compliant or not-applicable entries.\n#  - The base table lists the definition's own satisfactions even when a setup removes one of them;\n#    that setup's own table leaves it out (or shows the setup's status for it, see below).\n#  - One panel per setup, in declared order, titled with the setup name, containing:\n#      the setup description, the setup's pattern diagram (base pattern with its patternVariant\n#      applied, or the base pattern when it has no variant), then a \"Requirements satisfied\" table\n#      of that setup's effective satisfactions:\n#      Requirement | Status | Evidence | Changed by this setup\n#      Changed by this setup shows \"yes\" when the setup's own requirementImplementations or\n#      addressesQualities added the satisfaction, and \"-\" when it comes from the definition.\n#    A setup with no effective satisfactions shows \"No requirements satisfied recorded\".\n#  - Requirement is shown as \"<group label> / <requirementId>: <requirement description>\", where\n#    the group label is the group's authority.shortName, a space, and the group name without a\n#    trailing \" RequirementGroup\". A group without authority.shortName uses its name alone.\n#    Example: a group named \"Example Product Requirements\" with no authority shows\n#    \"Example Product Requirements / encryption-at-rest: Data must be encrypted at rest.\".\n#  - Evidence is \"<mechanism>: <name of ref, or key>\" followed by \"; <notes>\" when notes exist.\n#    A satisfaction from addressesQualities shows \"deploymentConfiguration: addressesQualities\n#    <quality>\". Automatic evidence shows its mechanism and field, e.g. \"field: encryptionAtRest\".\n#    With no mechanism, evidence is the notes text.\n#  - A definition with no setups shows only the base pattern and its Requirements satisfied table.\n\n# Scope and validation of setups\n#  - New fields setups, definitionVersion and changelog are allowed only on the four service types\n#    whose effective serviceRole is definition. On an instance or any other type they are a\n#    validation error naming the field. Setups may be declared without a deploymentPattern.\n#  - Each setup requires id, name and description, as today's deployment configurations do. An id is\n#    a unique, non-empty string; the link percent-encodes it for the URL. Matching is exact and\n#    case-sensitive.\n#\n# Setup fields carried over from deployment configurations\n#  - addsInternalComponents, addsExternalInteractions, addsNotes and notes keep the shape and\n#    existing meaning they have on deployment configurations. In the embedded pattern, only\n#    patternVariants change the diagram; these carried-over fields do not add to or remove from it.\n#  - The setup panel shows the setup description under its title. Below Requirements satisfied, it\n#    shows \"Additional setup details\" only when any of addressesQualities, addsInternalComponents,\n#    addsExternalInteractions, addsNotes or notes is present, listing those fields and their values\n#    as recorded, resolving component uids to their names.\n#  - A definition with setups and no deploymentPattern shows \"No deployment pattern declared\" in its\n#    Deployment pattern section; each setup panel shows its description and Requirements satisfied\n#    table without a diagram.\n# Evidence and entry details\n#  - criteria, when present, is a mapping, as on today's requirementImplementations; the keys DRAFT\n#    reads are capability (or its older name concern), role, classification and quality, for example\n#    criteria: {quality: availability}. A criteria that is not a mapping is a validation error.\n#  - ref, when present, must name an existing catalog object, as today; it need not be one of the\n#    definition's own internalComponents (a decision record or relationship is referenced by its own\n#    uid). A ref naming no catalog object is a validation error naming the setup and the ref.\n#  - A notes, key or ref value that is empty or only whitespace counts as missing. A satisfied entry\n#    whose mechanism, ref, key and notes are all missing or blank is a validation error.\n#  - Unknown keys: a setup may carry only the fields listed above; a changelog entry only the fields\n#    in the version contract; a serviceUses entry only definition, version and setup. Any other key is\n#    a validation error naming the field. requirementImplementations entries, on a definition, a setup\n#    or a product, keep today's behaviour for unknown keys.\n#  - A definition's own requirementImplementations entry with status not-compliant or not-applicable\n#    wins over today's automatic evidence for the same requirement: that requirement is not one of\n#    the definition's own satisfactions.\n#\n# Evidence text in Requirements satisfied tables\n#  - mechanism with ref: \"<mechanism>: <name of the referenced object>\". mechanism with key and no\n#    ref: \"<mechanism>: <key>\". mechanism with both ref and key: \"<mechanism>: <name of ref>\".\n#  - mechanism with neither ref nor key: \"<mechanism>\" alone.\n#  - no mechanism, with notes: the notes text. no mechanism, with ref or key and no notes:\n#    \"<name of ref>\" or \"<key>\".\n#  - notes are appended as \"; <notes>\" whenever present.\n#  - Automatic evidence shows the mechanism that met the requirement and what met it:\n#    \"field: <field name>\", \"decisionRecord: <decision record key>\",\n#    \"relationship: <name of the related object>\", \"internalComponent: <component name>\",\n#    \"technologyComponent: <component name>\" or\n#    \"technologyComponentConfiguration: <component name> [<configuration id>]\".\n#  - addressesQualities: \"deploymentConfiguration: addressesQualities <quality>\".\n#\n# Setup tables: changes and removed requirements\n#  - Changed by this setup shows \"yes\" when the setup's own requirementImplementations or\n#    addressesQualities added the satisfaction, or when the setup's own requirementImplementations\n#    records the requirement as satisfied with different evidence from the definition's. It shows \"-\"\n#    when the satisfaction and its evidence come from the definition unchanged, including when the\n#    setup's addressesQualities repeats a satisfaction the definition already has.\n#  - A setup's Requirements satisfied table lists its effective satisfactions, then every requirement\n#    the setup's own requirementImplementations marks not-compliant or not-applicable, with that\n#    status, its evidence (or \"-\" when none) and \"yes\" in Changed by this setup. This includes a\n#    requirement the definition satisfies that the setup removes. Rows keep requirement group order,\n#    then declared requirement order.\n#\n# Additional setup details format\n#  - Each present field is one line \"<field>: <value>\". addressesQualities lists its values separated\n#    by \", \". addsInternalComponents lists each entry as \"<component name>\" plus \" (<role>)\" when it\n#    has a role, separated by \", \". addsExternalInteractions lists each entry as\n#    \"<purpose> (<protocol>)\", separated by \", \".\n#  - addsNotes and notes are mappings: the line shows \"<field>:\" and each key follows on its own\n#    indented line as \"<key>: <value>\"; a nested mapping is indented further the same way, and a list\n#    value is shown separated by \", \".\n#  - Example for Multi-AZ in Demo 1, which records only addressesQualities:\n#      Additional setup details\n#        addressesQualities: availability\n#\n# Legacy deploymentConfigurations on the definition page\n#  - A definition that still uses deploymentConfigurations gets one setup panel per legacy entry, in\n#    declared order, exactly as for setups, with the deprecation warning from draft validate.\n"
+  },
+  {
+   "name": "definition version and changelog",
+   "kind": "schema",
+   "owner_slice": "slice-pattern",
+   "consumers": [
+    "slice-pattern",
+    "slice-identity"
+   ],
+   "value_or_signature": "definitionVersion semver + changelog (D9)",
+   "notes": "Versions the definition, not the technology. Earlier versions keep their setups in their changelog entries (D12).",
+   "schema_format": "yaml",
+   "schema": "# Version and changelog of a service definition\ndefinitionVersion: string     # optional; semantic version MAJOR.MINOR.PATCH, optional leading \"v\",\n                              # e.g. 2.3.0 or v2.3.0. Any other form is a validation error.\nchangelog:                    # optional list, newest first\n  - version: string           # a definitionVersion value\n    date: string              # YYYY-MM-DD\n    change: patch | minor | major\n    summary: string           # what changed, plain text\n    setups:                   # optional; the setups as released in this version, kept so that a\n      - <setup as in the setups contract>   # product pinned to this version still sees its\n                                            # requirement satisfactions\n    requirementImplementations:   # optional; the definition's own requirementImplementations as\n      - <entry as in the setups contract>   # released in this version\n    deploymentPattern: {...}  # optional; that version's whole deploymentPattern\n\n# Rules\n#  - definitionVersion is the version of the definition itself (its pattern, setups and the\n#    requirements they satisfy). It is not the technology version: productVersion keeps naming the\n#    technology release (e.g. \"2019\"), and deployablePackage.version keeps naming the module\n#    package version.\n#  - The existing optional version field keeps its meaning and is not used for this.\n#  - changelog versions are unique (ignoring a leading \"v\") and listed newest first; otherwise validation error.\n#  - Every changelog entry requires version, date, change and summary; a missing one, or an empty\n#    summary, is a validation error. date must be YYYY-MM-DD.\n#  - Newest first is decided by version order (MAJOR, then MINOR, then PATCH, compared as numbers),\n#    not by date. Dates are shown as recorded and are not checked against version order.\n#  - changelog is allowed only when definitionVersion is set; otherwise validation error.\n#  - A definitionVersion with no changelog is allowed; the Changelog section is then omitted.\n#  - If definitionVersion is set, the first changelog entry's version must equal it; otherwise error.\n#  - change follows semantic versioning against the previous (next older) entry (D9):\n#      patch = fixes or wording that change no requirement satisfaction and no pattern;\n#      minor = backward-compatible additions, such as a new setup or a newly satisfied requirement;\n#      major = a version that drops or weakens a requirement satisfaction a setup (or the\n#              definition, when it has no setups) used to provide, or removes a setup.\n#    Dropped: a requirement that was in the setup's effective satisfactions and no longer is.\n#    Weakened: a requirement still satisfied, whose recorded evidence changed so that it meets\n#              less than before (for example a lower availability figure in the evidence notes).\n#              DRAFT cannot judge free-text evidence, so the owning team decides whether a change\n#              weakens a satisfaction and records change: major.\n#    The validator checks only the format; the owning team chooses the change level. It does not\n#    compare change with the version numbers, so change: major on a step from 2.3.0 to 2.3.1 is\n#    accepted.\n#    A change to the deployment pattern that drops or weakens no requirement satisfaction and removes\n#    no setup (for example removing a zone or a standby member) is minor, or patch when it only fixes\n#    wording; it is not major.\n#  - Display: versions are shown without a leading \"v\" everywhere (definition page header, Changelog,\n#    requirement statuses, Services used, impact list and notes), whatever spelling the file uses.\n#  - DRAFT does not compare a definition with its earlier releases. If the pattern, setups or\n#    requirement satisfactions change while definitionVersion stays the same, the definition is valid,\n#    and a product pinned to that version sees the changed content. The docs and authoring skill say\n#    the owning team raises definitionVersion and adds a changelog entry for every released change.\n#  - DRAFT does not copy anything into the changelog. When publishing a new version, the\n#    infrastructure team copies the setups, the definition's requirementImplementations and the\n#    deploymentPattern of the version being replaced into that version's changelog entry, if products\n#    may stay pinned to it.\n#  - A changelog entry may carry setups, requirementImplementations or deploymentPattern only for a\n#    version older than definitionVersion.\n#  - Definition page header shows \"Version <definitionVersion>\" (or nothing when absent) and a\n#    \"Changelog\" section listing Version | Date | Change | Summary, newest first.\n\n# Earlier versions (decided in D12)\n#  - A product pinned to definitionVersion sees the current setups and their effective satisfactions.\n#  - A product pinned to an older version sees that version's setups, with their\n#    requirementImplementations, from its changelog entry, together with that entry's stored\n#    requirementImplementations of the definition (or the current ones when the entry stores none).\n#  - If that older version has no stored setups, the product sees the current setups and the note\n#    \"Requirement satisfactions for version <pinned> are not stored; showing version <current>\".\n\n# Pinning recorded versions\n#  - A pinned version must equal the current definitionVersion or be recorded in the definition's\n#    changelog. A lower version not recorded there, or any pinned version on a definition without\n#    definitionVersion, is a validation error naming the entry, the definition and the pinned version.\n#  - The owning team should keep a changelog entry for every released version that products may pin.\n#\n# Earlier patterns (D12)\n#  - Each earlier changelog entry may also store that version's whole deploymentPattern, including its\n#    patternVariants. A pinned product draws that stored pattern; if the entry has none, it draws the\n#    current pattern and shows \"Pattern for version <pinned> is not stored; showing version <current>\".\n#  - The current version's changelog entry may not carry deploymentPattern, just as it may not carry\n#    setups.\n# Earlier versions: stored, partly stored and empty\n#  - Stored means the key is present in the earlier changelog entry. An empty list or mapping is\n#    stored content: setups: [] means that version had no setups, requirementImplementations: []\n#    means it had none of its own, and deploymentPattern: {} means it had an empty pattern. A missing\n#    key means that content was not stored.\n#  - Setups stored: the product uses the stored setups. If the entry does not store the definition's\n#    own requirementImplementations, the current ones are used, and the note\n#    \"Definition requirements for version <pinned> are not stored; showing the current ones\" appears\n#    where the satisfactions note would appear (see the consumption contract).\n#  - Setups not stored: the D12 fallback applies. The product sees the current setups and the current\n#    definition requirements, with the note \"Requirement satisfactions for version <pinned> are not\n#    stored; showing version <current>\", even if the entry stores requirementImplementations.\n#  - Pattern: a stored deploymentPattern (including {}) is drawn. When none is stored, the current\n#    pattern is drawn with \"Pattern for version <pinned> is not stored; showing version <current>\".\n#    The pattern and the setups are decided separately.\n#  - Automatic evidence comes from the definition's fields, decision records, relationships and\n#    internal components, which changelog entries do not store. A product pinned to an earlier version\n#    uses the definition's current automatic evidence, combined with the stored entries.\n#  - A stored earlier pattern is drawn as recorded. A member whose component still exists is labelled\n#    with that component's current name; a member whose component no longer exists is labelled with\n#    its uid. A stored member is drawn even if the component is no longer in internalComponents.\n#  - Stored earlier setups and requirementImplementations are checked for shape (required fields,\n#    allowed values, duplicate ids). A stored entry naming a requirement group or requirement that is\n#    no longer active or no longer exists does not fail validation; it is kept as recorded and shown\n#    with the requirement id in place of the label when the requirement cannot be found.\n#  - On a definition page opened for an earlier version, the base Requirements satisfied table shows\n#    that version's definition-level satisfactions when they are stored, and the current ones\n#    otherwise.\n#  - The pattern note \"Pattern for version <pinned> is not stored; showing version <current>\" appears\n#    in the same places as the satisfactions note: on the definition page directly above the\n#    Deployment pattern section, and on the product page directly below its Services used table,\n#    prefixed with \"<definition name>: \". When both notes apply, the satisfactions note comes first.\n"
+  },
+  {
+   "name": "consumption link, pin and product requirements",
+   "kind": "schema",
+   "owner_slice": "slice-pattern",
+   "consumers": [
+    "slice-pattern"
+   ],
+   "value_or_signature": "substrate, runsOn, exposedThrough; serviceUses pin; product requirements from RequirementGroups (D2, D6)",
+   "notes": "Hosted-on link, click-through, the product Requirements list with met-by and gap marks, and the Services used table. Uses DRAFT's existing requirement evidence mechanisms.",
+   "schema_format": "yaml",
+   "schema": "# Existing links, unchanged types\nsoftware_deployment_pattern.serviceGroups[].substrate: uid | [uid]      # runtime or host definition\ndata_component.runsOn: uid                                             # data store definition\nproduct_component.runsOn: uid                                          # optional\nsoftware_deployment_pattern.serviceGroups[].exposedThrough: uid | [uid] | none   # network_service definition\n\n# Pin on the product SDP: which definition version and setup the product uses\nsoftware_deployment_pattern.serviceUses:\n  - definition: uid             # required; a definition this product consumes through a link above\n    version: string             # optional; the definitionVersion the product pinned\n    setup: string               # optional; id in that definition's setups\n\n# The product's requirements are NOT recorded in a separate needs list. They are the requirements\n# that apply to the product from RequirementGroups, and the product records its own evidence in its\n# existing requirementImplementations, exactly as today. This release adds no serviceNeeds field; a product\n# file that contains serviceNeeds gets a validation error naming the field.\n\n# serviceUses rules\n#  - Each definition uid appears at most once.\n#  - An entry whose definition the product does not consume is a validation error.\n#  - version is a definitionVersion value (MAJOR.MINOR.PATCH, optional leading \"v\"). It may be older\n#    than the definition's current definitionVersion; a newer one is a validation error.\n#  - setup must be an id in the setups of the pinned version (see the version contract); otherwise\n#    validation error naming the entry and the definition.\n#  - With no version, the product follows the current definitionVersion. With no setup, the base\n#    pattern is drawn and the definition's own satisfactions (not any setup's) count for the product.\n#  - No field records a human confirmation. A pin written by a person and one written by an\n#    AI that read the product repository validate and display the same way (D8).\n\n# The product's applicable requirements\n#  - Every requirement that applies to the product's SDP, and every requirement that applies to a\n#    data_component or product_component the SDP places in serviceGroups[].deployableObjects,\n#    from always-on groups for those object types and from workspace groups activated in\n#    .draft/workspace.yaml, whose applicability condition (if any) holds.\n#  - A requirement the product records as not-applicable (where naAllowed is true) is not\n#    applicable and is left out of the list.\n\n# How each applicable requirement is marked\n#  - \"Met by itself\": the product's own evidence, other than evidence referencing a consumed\n#    service definition, satisfies the requirement (its requirementImplementations with status\n#    satisfied, or today's automatic evidence on the SDP or the placed component), resolving at\n#    least minimumSatisfactions mechanisms. Evidence recorded on the SDP counts for the SDP's\n#    requirements; evidence on a placed component counts for that component's requirements.\n#  - \"Met by <definition name> <version>, <setup name>\": not met by itself, and the product's\n#    requirementImplementations entry for that requirement uses a mechanism the requirement allows\n#    that references a service definition the product consumes, and the setup the product pins, at\n#    the version the product pins (or follows), provides the capability that requirement names.\n#    <version> is the pinned version, or the current definitionVersion when the product follows\n#    current. When no setup is pinned, the text is \"Met by <definition name> <version>\" and the\n#    definition's own satisfactions count. When several consumed definitions meet the requirement,\n#    all are listed, separated by \"; \".\n#  - \"Gap\": met by neither.\n#\n# Existing DRAFT evidence for a requirement met by a service\n#  - Each requirement's canBeSatisfiedBy lists the mechanisms that can satisfy it:\n#    technologyComponent, technologyComponentConfiguration, deploymentConfiguration, relationship,\n#    internalComponent, decisionRecord and field. minimumSatisfactions says how many must resolve.\n#    The object the requirement applies to records a requirementImplementations entry for that\n#    requirementGroup and requirementId. Its mechanism must be listed in the requirement's\n#    canBeSatisfiedBy and validAnswerTypes and be allowed by the object's schema.\n#  - The capability is the product requirement's relatedCapability. When the requirement has no\n#    relatedCapability, it is the criteria.capability (or criteria.concern) of the canBeSatisfiedBy\n#    entry for the mechanism used; when several such entries name different capabilities, the\n#    product entry's criteria.capability selects one of them. A requirement that names no capability\n#    in either place is met by the product itself or is a gap.\n#  - A service definition is consumed through substrate, runsOn or exposedThrough and, as today,\n#    is never a relationship endpoint. The product references it through:\n#      - field: key names the consumption field holding the definition: runsOn on a data or product\n#        component (data and product components support field and decisionRecord evidence), or\n#        serviceGroups[].substrate or serviceGroups[].exposedThrough on the SDP. The requirement's\n#        field mechanism must name that same key. When the field holds a list, ref may name one\n#        definition in it; without ref, each definition in the field is checked separately.\n#        A ref that is not in the field does not resolve.\n#      - deploymentConfiguration: ref is the uid of a consumed service definition. This also\n#        covers a definition reached through a placed component or inherited from a followed\n#        reference architecture. The product's serviceUses entry, not this evidence, selects the\n#        version and setup; with no setup pinned, the definition's own satisfactions count.\n#      - relationship: ref names an external service instance that is the target of a relationship\n#        whose source is this object, and that relationship's capabilities carries the required\n#        capability. Such a relationship keeps today's meaning as the object's own evidence; it\n#        does not produce \"Met by <definition> ...\".\n#  - A setup provides the capability when at least one of its effective satisfactions is for a\n#    requirement naming that capability in relatedCapability (or, if that requirement has none, in\n#    the criteria.capability or criteria.concern of its canBeSatisfiedBy entries), or when the\n#    service's satisfied evidence for one of those effective satisfactions names the capability in\n#    criteria.capability.\n#  - Consuming a service, or the service satisfying a requirement with the same id or capability,\n#    does not by itself mark the product requirement as met. This adds no field: the product uses\n#    its existing requirementImplementations.\n#  - When the product is not met by itself, count the distinct allowed mechanisms resolved by its\n#    own evidence together with those whose referenced service provides the capability. The row\n#    names the service or services when the count reaches minimumSatisfactions; otherwise it is\n#    a gap.\n#  - DRAFT does not compare numeric levels in requirement descriptions or evidence notes. The\n#    product team records satisfied evidence referencing a service only when that evidence meets\n#    the product requirement, including any level it states. For example, if the product needs\n#    99.9% availability and the pinned setup provides 99%, the product team records not-compliant.\n#  - Requirements stay separate even when they share a relatedCapability. A setup entry that\n#    records a requirement as not-compliant or not-applicable removes only that requirement from\n#    the setup's effective satisfactions. The product requirement remains met by the service if\n#    another effective satisfaction of the pinned setup provides the capability its evidence\n#    needs. If no effective satisfaction provides that capability, the service does not meet it.\n#  - A service satisfaction never overrides the product's own not-compliant record silently: if\n#    the product records the requirement as not-compliant with an entry that references a consumed\n#    service definition through an allowed mechanism, and the pinned setup provides the\n#    requirement's capability, the row is marked\n#    \"Met by <definition name> <version>, <setup name>\" and adds \"(product records not-compliant)\".\n\n# Drawing in the consuming product's deployment diagram and browser\n#  - component runsOn: the definition's pattern is drawn inside the container around that component.\n#  - service group substrate: drawn inside the service group box, around the group's deployable\n#    objects. A list nests one box per uid; the first uid is outermost.\n#  - service group exposedThrough: drawn inside the edge device box in front of the group; a list\n#    draws one box per uid in chain order.\n#  - The pattern drawn is the pinned setup's variant, or the base pattern when no setup is pinned.\n#  - External interactions are drawn as small boxes \"<purpose> (<protocol>)\" outside the box:\n#    outbound on the right with arrows leaving, inbound on the left with arrows pointing in.\n#  - The container, group box or edge device box keeps the label \"<definition name>\".\n#    The line \"hosted on <definition name>\" is shown on the product page, under the component or group that uses it.\n\n# Consuming product browser page (its SDP page)\n#  - Each data component or product component whose runsOn names a definition shows under its name:\n#    \"hosted on <definition name>\", where the whole line \"hosted on <definition name>\" is a link to the definition's page\n#    opened at the pinned setup panel (#setup=<setup id>), with ?product=<uid of the product SDP> so the\n#    definition page knows which product pinned it, and &version=<pinned version> when the pinned\n#    version is older than the current one. With no pinned setup the link opens the top of\n#    the definition page.\n#  - A service group substrate or exposedThrough shows the same \"hosted on\" line and link in the\n#    service group or edge device box.\n#  - \"Requirements\" section, after the deployment diagram and before Services used: one row per applicable requirement,\n#    grouped by the object it applies to (the SDP first, then placed components in declared order),\n#    and within an object in requirement group order, then declared requirement order:\n#    Requirement | Applies to | Status\n#    Requirement is shown as on the definition page. Applies to is the SDP name or the component\n#    name. A requirement that applies to both the SDP and a placed component gets one row per\n#    object, and each row is marked on its own. Status is \"Met by itself\", \"Met by <definition name> <version>, <setup name>\", or \"Gap\".\n#    The section ends with \"<n> gaps\" (or \"1 gap\", or \"No gaps\").\n#  - \"Services used\" table, one row per consumed definition, sorted by definition name:\n#    Definition | Version pinned | Current version | Setup | Requirements met\n#    Version pinned shows \"- (follows current)\" when no version is pinned; Setup shows\n#    \"- (base pattern)\" when none is pinned; Requirements met shows how many of the product's\n#    applicable requirements are marked met by that definition.\n#  - When the product consumes no service definition, the Services used table is omitted, and the\n#    Requirements section added by this release is not shown; the product page shows its requirements\n#    exactly as v1.29.0 does.\n#  - On the definition page opened from that link, the pinned setup panel is highlighted and shows\n#    \"Pinned by <product name>\" and a \"Requirements of <product name>\" table listing the product's\n#    applicable requirements with the same Status values as the product page. Below it, each gap is\n#    repeated as \"Gap: <requirement label> is met neither by <product name> nor by <definition name>\n#    <version>, <setup name>\".\n#    <product name> is the product SDP's name. Other setup panels on that page are not highlighted\n#    and show no pinned-by line or product requirements.\n#  - Opened without ?product=, or with a product that does not pin that setup, the definition page\n#    shows no highlight, no \"Pinned by\" line and no product requirements.\n#  - When the pinned version is older than the current one, the panel title adds\n#    \"(version <pinned>)\" and the page shows \"Current version: <current>\" under the header.\n#  - Version comparison ignores a leading \"v\": v2.3.0 and 2.3.0 are the same version.\n#  - Gaps are displayed only; validation emits no warning or error for them.\n#  - Current version is \"-\" when the definition has no definitionVersion.\n#\n# Click-through details\n#  - The product's saved serviceUses entry decides which panel, version and satisfactions are shown.\n#  - If ?product= names no product SDP, or a product that does not consume this definition, the page\n#    shows the current definition with no highlight and the note\n#    \"Product <uid> does not consume this definition\".\n#  - If the URL names a setup or version different from the product's saved pin, the definition page\n#    shows the saved pin and does not show the different version.\n#  - With no pinned setup, the link opens the top of the definition page without ?product=; the\n#    product page still lists its requirements, counting the definition's own satisfactions. When such\n#    a product pins an earlier version, its link adds ?version=<pinned>, and the definition page shows\n#    that earlier version as the earlier-version page describes, with no highlight, no Pinned by line\n#    and no product requirements. Earlier-version notes appear on that page above the Deployment\n#    pattern section, and on the product page below Services used.\n#\n# Earlier-version page\n#  - When the click-through opens an earlier version with stored content, the Deployment pattern\n#    section shows that version's base pattern and all of that version's setup panels, even if a\n#    setup no longer exists in the current version. Only the pinned setup is highlighted.\n#    The header still shows the current definitionVersion, with \"Current version: <current>\" and\n#    \"Showing version <pinned>\" below it.\n#  - If the earlier version's setups are not stored, the page shows the current panels and puts\n#    \"Requirement satisfactions for version <pinned> are not stored; showing version <current>\"\n#    directly above the Deployment pattern section. The product page shows \"<definition name>:\n#    Requirement satisfactions for version <pinned> are not stored; showing version <current>\"\n#    directly below its Services used table. The note is not added to draft impact output.\n\n# Product components and inherited consumption\n#  - A product consumes through the data_component and product_component records that its SDP lists\n#    in serviceGroups[].deployableObjects[].ref. Those records are separate catalog objects; a\n#    component not placed by that SDP does not count for that product.\n#  - ?product= is the uid of the software_deployment_pattern itself.\n#  - A product inherits edge definitions from the reference architecture named by\n#    software_deployment_pattern.followsReferenceArchitecture: each\n#    reference_architecture.serviceGroups[].deployableObjects[] entry whose slot is an edge slot\n#    (load-balancer, ingress, web-application-firewall, api-gateway) and whose fills names a\n#    network_service definition. The chain follows that slot order, then document order.\n#    A group with its own exposedThrough uses only its own value; exposedThrough: none inherits\n#    nothing. A group containing only data components inherits nothing unless it sets exposedThrough.\n#  - Inherited definitions are drawn and linked exactly like a direct exposedThrough, appear in\n#    Services used, and may be named in serviceUses.\n#  - Links to instances, as opposed to definitions, are drawn as today and create no pattern,\n#    hosted-on line or Services used row.\n# \n# Consumer diagram placement\n#  - Inside the container, the consuming product component is drawn first, at the top, followed by\n#    the definition's pattern zones and groups. For a service group substrate, the group's deployable\n#    objects are drawn first. An exposedThrough edge device contains the definition's pattern only.\n#    No connection between the product component and a pattern member is invented.\n#  - Each definition box shows one \"hosted on <definition name>\" line directly under its own label.\n#    For a substrate list, every nested box shows its own line. For an exposedThrough list, every\n#    edge device box shows its own line. On the product's component list, a component shows one line\n#    for its runsOn.\n#\n\n# One setup per definition and product\n#  - A product has one pin per service definition, and every component or group in that product that\n#    uses the definition shares it. Two different products may pin different setups.\n#  - If a product uses two different setups of the same definition at once, this release does not\n#    support that within one SDP; a second serviceUses entry for the same definition is a\n#    validation error.\n# Which services can meet a product requirement\n#  - Any applicable requirement of the product (those of the SDP and those of every placed data or\n#    product component) can cite as evidence any service definition the product consumes, whichever\n#    link consumes the definition. A definition reached only through exposedThrough, or inherited\n#    from a followed reference architecture, can be cited the same as one reached through runsOn or\n#    substrate.\n#  - Satisfactions do not pass through another service. Only definitions the product itself consumes\n#    count; if a consumed definition is built on another definition, that other definition's\n#    satisfactions do not reach the product unless the product consumes it directly.\n#\n# Applicable requirements: not-applicable records\n#  - not-applicable is recorded per object. A not-applicable entry on the SDP removes only the SDP's\n#    row for that requirement; a not-applicable entry on a placed component removes only that\n#    component's row. The SDP and a component may disagree, and each row follows its own object.\n#  - A not-applicable entry for a requirement whose naAllowed is not true is a validation error, as\n#    today, and does not remove the row: the requirement stays listed with its normal status.\n#\n# Met by itself\n#  - A product's own requirementImplementations entry with status satisfied that does not reference\n#    a consumed service definition counts as met by itself when it names no mechanism, or names a\n#    mechanism that resolves, exactly as today counts it satisfied. A satisfied entry whose mechanism\n#    does not resolve is not met by itself. An entry that references a consumed service definition\n#    is evaluated only as service evidence.\n#  - A consumption field holding a service definition is not automatic \"Met by itself\" evidence for\n#    a requirement that names a capability; the product records the service evidence described above.\n#  - An entry with status not-compliant on the object the requirement applies to wins over automatic\n#    evidence on that object: the requirement is not met by itself. If that entry references a\n#    consumed service definition through an allowed mechanism and the pinned setup provides the\n#    requirement's capability, the row is \"Met by <definition name> <version>, <setup name> (product\n#    records not-compliant)\"; otherwise it is \"Gap\".\n#\n# Status text details\n#  - Several definitions meeting one row are listed in the Services used order (by definition name,\n#    case-insensitively), separated by \"; \", for example\n#    \"Met by Example Load Balancer 1.0.0, standard; PostgreSQL Database 2.3.0, Multi-AZ\".\n#  - A definition with no definitionVersion shows no version: \"Met by <definition name>, <setup name>\",\n#    or \"Met by <definition name>\" when no setup is pinned. The \"(product records not-compliant)\"\n#    suffix still follows.\n#  - When the pinned version's satisfactions are not stored and the D12 fallback shows the current\n#    version, the status names the version actually shown: \"Met by <definition name> <current>,\n#    <setup name>\", and the fallback note says so.\n#  - Requirements met in Services used counts rows: each row marked met by that definition counts\n#    once for it, including a row that also names other definitions. The gap count counts rows marked\n#    Gap. The same requirement on the SDP and on a placed component is two rows.\n#  - A product that consumes a service definition but has no applicable requirements shows the\n#    Requirements heading, \"No applicable requirements\" and \"No gaps\"; its Services used rows show\n#    0 in Requirements met.\n#\n# Links and click-through placement\n#  - Every \"hosted on <definition name>\" line is a link over the whole line, both in the product's\n#    component list and inside each definition box of the deployment diagram.\n#  - On the definition page opened from a product link, the pinned setup panel shows, in order: the\n#    panel title, \"Pinned by <product name>\", the setup description, the setup pattern, the setup's\n#    Requirements satisfied table, then \"Requirements of <product name>\" with the product's rows and\n#    the \"Gap: ...\" lines below it. That table has no gap count line; the Gap lines list each gap.\n#  - \"Requirements of <product name>\" lists every applicable requirement of the product with the same\n#    Status text as the product page, including a requirement met by a different service, which is\n#    shown unchanged.\n#\n# Invalid pins on the product page\n#  - When a product's serviceUses entry fails validation, the product page still renders. For that\n#    definition it draws the base pattern of the current version, counts only the definition's own\n#    current satisfactions, shows the recorded version and setup in Services used, and shows\n#    \"<definition name>: invalid service pin; run draft validate\" directly below its Services used\n#    table. The hosted-on link opens the top of the definition page.\n#\n# Consumer diagram layout\n#  - Each definition box in a consuming product's deployment diagram shows the \"Host kind: ...\" line\n#    above its zones, as on the definition page. A definition without a deploymentPattern, or with\n#    setups but no deploymentPattern, is drawn as an empty container with no Host kind line.\n#  - runsOn: the component is drawn inside the definition's container, which is drawn inside the\n#    service group's substrate box when the group has a substrate naming another definition.\n#  - Two or more components of one product that runOn the same definition each get their own copy of\n#    the definition's container and pattern.\n#  - substrate list: nested boxes, the first uid outermost. exposedThrough list: separate edge device\n#    boxes stacked above the group in chain order, not nested; the first uid is at the top, farthest\n#    from the group, and the last uid is closest to the group.\n#  - Only data_component and product_component runsOn links, service group substrate and\n#    exposedThrough (including inherited edge definitions) draw a definition's pattern and count as\n#    consumption. Other references to a definition do not.\n#\n# Inherited edge definitions\n#  - An edge slot is a reference architecture serviceGroups[].deployableObjects[] entry whose slot is\n#    firewall, web-application-firewall, load-balancer, api-gateway or ingress (the five edge slots in\n#    v1.29.0) and whose fills names a network_service definition.\n#  - The followed reference architecture supplies one edge chain: the filled edge slots of all its\n#    service groups, in slot order (firewall, web-application-firewall, load-balancer, api-gateway,\n#    ingress), then document order. Every service group of the following product that inherits (no\n#    exposedThrough of its own, and not only data components) inherits that same chain.\n"
+  },
+  {
+   "name": "impact analysis",
+   "kind": "schema",
+   "owner_slice": "slice-pattern",
+   "consumers": [
+    "slice-pattern"
+   ],
+   "value_or_signature": "draft impact <uid> [--format table|json] (D2, D7)",
+   "notes": "Consumer list with owners, pins and relied-on requirements. DRAFT produces and sends no notices (D13).",
+   "schema_format": "yaml",
+   "schema": "# Impact analysis for definition X lists each product once, with its owner, when:\n#  - a service group substrate, component runsOn or exposedThrough names X, or\n#  - the product follows a reference architecture whose edge slot is filled by X.\n# The impact list includes every consuming product, including products already on the current\n# version and products that follow the current version.\n\ndraft impact <uid> [--format table|json]\n\n# Table columns: PRODUCT | OWNER | LINK | VERSION PINNED | SETUP | RELIES ON\n#  - VERSION PINNED is the serviceUses version, or \"- (follows current)\" when none is pinned.\n#  - SETUP is the serviceUses setup, or \"-\" when none is pinned.\n#  - LINK lists distinct links separated by \"; \", in this order: \"service group substrate\",\n#    \"data component runsOn\", \"product component runsOn\", \"service group exposedThrough\",\n#    \"inherited edge (follows RA)\".\n#  - Rows sorted by PRODUCT case-insensitively, then by consuming SDP uid. Table, JSON and browser agree.\n#  - Synced product: PRODUCT is its registration repository <owner>/<name>; OWNER is the SDP's\n#    owner.team, else the registration's owner.team, else \"-\".\n#  - Centrally authored product: PRODUCT is the SDP's name; OWNER is the SDP's owner.team, else\n#    businessContext.ownerNode, else \"-\".\n#  - Zero consumers prints the header and \"0 consuming products\", exit 0.\n#  - Unknown uid, or a uid that is not a service definition, exits 1 with an error.\n#  - An unmigrated ai_gateway definition is accepted with its deprecation warning on stderr, exit 0.\n\n#\n# RELIES ON: the requirements this product relies on this definition for\n#  - The product's applicable requirements marked \"Met by <this definition> ...\" on the product's\n#    Requirements list, shown as \"<group label> / <requirementId>\" separated by \"; \", in that\n#    list's order, or \"-\" when there are none.\n#  - A requirement is flagged when the current version of the definition no longer provides the\n#    capability that the product's evidence needs in the effective satisfactions of the setup the\n#    product pins (or in the definition's own satisfactions when no setup is pinned), compared with\n#    the version the product pins. A flagged\n#    requirement is followed by \" (dropped in <current version>)\".\n#  - Weakened satisfactions cannot be detected automatically (see the version contract); the\n#    infrastructure team names them in the changelog summary of a major version.\n#  - A product that follows the current version compares nothing and shows no \"(dropped ...)\" flag.\n#  - JSON adds \"reliesOn\": [{\"requirementGroup\": uid, \"requirementId\": id, \"droppedIn\": version or null}].\n\n# The definition's browser page shows a \"Consuming products\" section with the same table.\n\n# JSON output\n#  {\"definition\": uid, \"definitionVersion\": current definitionVersion or null, \"consumers\": [\n#    {\"product\": PRODUCT, \"owner\": OWNER, \"links\": [LINK labels],\n#     \"version\": pinned version or null, \"setup\": pinned setup or null,\n#     \"reliesOn\": [{\"requirementGroup\": uid, \"requirementId\": id, \"droppedIn\": version or null}]}]\n}\n#  reliesOn is always present, [] when the product relies on the definition for nothing. It has one\n#  entry per distinct requirement, even when several rows of the product name it.\n\n# Inherited edges and invalid pins\n#  - Inherited edge consumers are exactly the product SDPs that inherit the definition under the\n#    consumption contract. A product that overrides every applicable group with its own\n#    exposedThrough is not counted as an inherited consumer.\n#  - A product whose pin fails validation is still listed with the values recorded in its\n#    file. The command writes \"WARNING <definition uid>: <product> has an invalid service pin; run\n#    draft validate\" to stderr and exits 0. JSON stdout keeps its normal shape.\n# \n# Synced products and repeated names\n#  - A synced product is an SDP brought into the drafting table through a product registration; every\n#    other SDP is centrally authored.\n#  - Each consuming SDP is one row. When two or more consuming SDPs come from the same repository,\n#    each row's PRODUCT is \"<owner>/<name> (<SDP name>)\", in the table, JSON and browser.\n#    A single consuming SDP from that repository keeps \"<owner>/<name>\".\n# \n# Before publishing and ownership of the change\n#  - draft impact reads the catalog in which it runs. The infrastructure team may run it on the\n#    current main branch before editing, or on the unmerged branch that contains the proposed change;\n#    JSON then reports the definitionVersion recorded on that branch.\n#  - For every new definitionVersion, the infrastructure team includes the impact list in its pull\n#    request and lets consuming owners know through its own channels before merging. DRAFT does not\n#    automate that. The docs and authoring skill state\n#    this step. DRAFT adds no automated publishing gate in this release beyond the existing pull\n#    request process.\n# \n# Browser\n#  - Consuming products appears on the definition page after Changelog (or, when there is no\n#    changelog, after the Deployment pattern section, which includes the base pattern, the base\n#    Requirements satisfied table and all setup panels). With zero consumers it shows\n#    \"0 consuming products\".\n#  - The command output ends with the count line for any number of consumers, including three:\n#    the Demo 4 sample ends with \"3 consuming products\".\n#  - The count line reads \"1 consuming product\" for one and \"<n> consuming products\" otherwise.\n# RELIES ON details\n#  - RELIES ON names each distinct requirement once, even when the SDP row and a component row both\n#    rely on this definition for it. It keeps the order of the product's Requirements list.\n#  - When the current version removes the setup a product pinned, every requirement that product\n#    relies on that setup for is flagged \" (dropped in <current version>)\".\n#  - A product whose pin is invalid is listed with its recorded values. Its RELIES ON is computed\n#    from the definition's current version and, when the recorded setup exists there, that setup;\n#    otherwise from the definition's own current satisfactions. No \"(dropped ...)\" flag is shown.\n#  - When the product's earlier satisfactions were not stored (D12 fallback), the product sees the\n#    current satisfactions, so nothing is flagged as dropped.\n#  - Impact re-evaluates the product's recorded evidence against the current version. If the current\n#    version drops one service requirement but another effective satisfaction of the same setup\n#    still provides the capability named by the product requirement (relatedCapability, or the\n#    capability in the criteria of its satisfaction mechanism), the product requirement is not\n#    flagged. It is flagged only when the current setup no longer provides that capability, or when\n#    the current version removes the setup.\n"
+  },
+  {
+   "name": "technology identity",
+   "kind": "schema",
+   "owner_slice": "slice-identity",
+   "consumers": [
+    "slice-identity",
+    "slice-pattern"
+   ],
+   "value_or_signature": "one definition per technology release; acceptable use lifecycle (D10)",
+   "notes": "SQL Server 2016 and 2019 are separate definitions.",
+   "schema_format": "yaml",
+   "schema": "# Technology identity\n#  - One service definition describes one technology at one technology release, named by\n#    productName and productVersion, e.g. productName: SQL Server, productVersion: \"2019\".\n#  - A different technology release, such as SQL Server 2016, is a separate service definition with\n#    its own uid, its own setups and its own definitionVersion history.\n#  - definitionVersion never encodes the technology release. Moving from SQL Server 2016 to 2019 is\n#    a product changing which definition it uses, not adopting a new version of one definition.\n#  - The validator does not try to detect two definitions that describe the same technology; this is\n#    an authoring rule stated in the docs and the authoring skill.\n\n# Acceptable use\n#  - Acceptable use is the Technology Standards page, which lists each capability's implementations\n#    with their lifecycleStatus: candidate, preferred, existing-only, deprecated, retired.\n#  - A capability implementation's ref may be a technology component or a service definition.\n#  - Invested in and maintained: preferred.\n#    Maintained for existing use only: existing-only.\n#    Not yet adopted: candidate. Being phased out: deprecated. No longer available: retired.\n#  - Two definitions of the same technology at different releases can carry different statuses,\n#    e.g. SQL Server 2019 preferred and SQL Server 2016 existing-only.\n#  - The owning team of the definition sets its lifecycleStatus, as today; the capability owner sets\n#    the implementation lifecycleStatus on the capability.\n\n# Technology Standards page display\n#  - Each implementation row shows its lifecycleStatus value as today, followed by the meaning in\n#    brackets: preferred (invested in and maintained), existing-only (maintained for existing use\n#    only), candidate (not yet adopted), deprecated (being phased out), retired (no longer available).\n#  - A service definition implementation shows Kind \"service definition\"; a technology component\n#    shows Kind \"technology component\".\n\n# Technology release boundary\n#  - The infrastructure team sets productVersion to the release line the vendor supports as distinct,\n#    such as SQL Server 2016, SQL Server 2019 or PostgreSQL 16. Maintenance patches within that line,\n#    such as PostgreSQL 16.1 and 16.2, stay in the same definition.\n#  - productName and productVersion keep today's requirements. A definition for a newly catalogued\n#    technology release should set both; existing definitions without them, and services with no\n#    vendor release such as an in-house runtime, remain valid as single definitions.\n# \n# Lifecycle locations\n#  - The definition's owning team sets the definition's own lifecycleStatus, shown in the definition\n#    page header as \"Status: <lifecycleStatus> (<meaning>)\".\n#  - A capability owner sets implementations[].lifecycleStatus to say how that capability uses the\n#    implementation; the field is required, and a missing value is a validation error.\n#  - The Technology Standards page shows the implementation's status. When the definition's own status\n#    differs, the same Status cell adds \"; definition: <lifecycleStatus> (<meaning>)\". Rows stay in the\n#    capability's declared order, and an implementation that refers to a service definition links to\n#    that definition's page.\n#  - Using a definition whose own lifecycleStatus is deprecated or retired produces a validation\n#    warning naming the product and the definition. The product still validates and is drawn.\n#    candidate, preferred and existing-only produce no warning.\n#  - When a product moves to another technology release, it updates serviceUses to\n#    the new definition in the same edit. Leaving an entry for the old definition, when the product no\n#    longer consumes it, is a validation error naming that entry.\n# Lifecycle display and warnings\n#  - A definition with no lifecycleStatus of its own shows no Status line in its page header. The\n#    Demo 2 sample definitions carry no lifecycleStatus, so the SQL Server 2019 header shows only\n#    \"SQL Server 2019       Version 1.2.0\"; its preferred status appears on the Technology Standards\n#    page, from the capability implementation.\n#  - On the Technology Standards page, a service definition with no lifecycleStatus of its own shows\n#    only the implementation's status and meaning, with no \"; definition: ...\" addition.\n#  - The warning for a product that uses a definition whose own lifecycleStatus is deprecated or\n#    retired is \"WARNING <product name> uses <definition name> (<definition uid>), whose\n#    lifecycleStatus is <status>\", for example\n#    \"WARNING Orders uses SQL Server 2016 (01JEXAMPL0-SQL16), whose lifecycleStatus is deprecated\".\n#  - Only the definition's own lifecycleStatus produces this warning. A capability implementation\n#    marked deprecated or retired produces no product warning when the definition's own status is\n#    something else or absent.\n#  - The definition's owning team and a capability owner set different fields: the definition's own\n#    lifecycleStatus and the implementation's lifecycleStatus on that capability. Each may mark the\n#    definition preferred independently, and the Technology Standards page shows both when they differ.\n"
+  }
+ ],
+ "closure": {
+  "title": "Deployment patterns and setups on service definitions",
+  "owner": "Framework owner",
+  "criteria": [
+   "A service definition carries its own embedded, cloud-neutral deployment pattern and named setups, each recording the requirements it satisfies with evidence, plus a semantic version and changelog.",
+   "A consuming product instantiates the pattern automatically, shows its component hosted on the definition, and lists its applicable requirements as met by itself, met by the pinned definition version and setup, or a gap.",
+   "For a service definition, every consuming product, its owner, its pinned version and setup and the requirements it relies on can be listed, with dropped satisfactions flagged, and pinned products stay unchanged when a new version is published.",
+   "Technology releases are separate service definitions, and acceptable use shows which are invested in and maintained.",
+   "Existing definitions and product files from v1.29.0 validate unchanged; released as a backward-compatible minor release after v1.29.0."
+  ],
+  "check": {
+   "driver": "harness-driven",
+   "execution": "DETERMINISTIC",
+   "surfaces": [
+    "console"
+   ],
+   "summary": "Run the full test suite, validate a catalog written for v1.29.0, and render the synthetic Postgres definition and orders app pages."
+  },
+  "confirm": {
+   "driver": "human-driven",
+   "execution": "INTERACTIVE",
+   "surfaces": [
+    "display"
+   ],
+   "summary": "The framework owner confirms the released tag."
+  }
+ },
+ "handoff": "v1",
+ "defined_terms": [
+  {
+   "term": "service definition",
+   "definition": "A runtime_service, data_store_service, network_service or host object whose serviceRole is definition, declared or implied by today's rules, that describes a reusable service products use. technology_component is not a service definition."
+  },
+  {
+   "term": "deployment pattern (deploymentPattern)",
+   "definition": "The reusable, cloud-neutral description embedded in one service definition: logical zones, groups of members drawn from the definition's internalComponents, embedded external interactions, and variants per setup. It is not a software_deployment_pattern object."
+  },
+  {
+   "term": "setup",
+   "definition": "A named way a service definition can be deployed, such as single-zone or multi-AZ, recorded in setups. Each setup records the requirements it satisfies, with evidence, and may vary the pattern."
+  },
+  {
+   "term": "requirement satisfaction",
+   "definition": "A requirementImplementations entry with status satisfied, or today's automatic evidence, showing that an object or setup meets an applicable requirement. Evidence names a mechanism (technologyComponent, technologyComponentConfiguration, deploymentConfiguration, relationship, internalComponent, decisionRecord or field), a ref or key, or notes."
+  },
+  {
+   "term": "pin",
+   "definition": "A product's serviceUses entry naming the definition version and setup it uses. A pinned product keeps that version until it adopts a newer one."
+  },
+  {
+   "term": "applicable requirement (product)",
+   "definition": "A requirement from an always-on RequirementGroup, or a workspace group activated in .draft/workspace.yaml, that applies to the product's SDP or to a data or product component it places, whose applicability condition holds and which the product has not recorded as not-applicable."
+  },
+  {
+   "term": "met by itself",
+   "definition": "The product's own evidence satisfies the requirement, on its SDP or on the placed component the requirement applies to, without relying on evidence that references a consumed service definition."
+  },
+  {
+   "term": "met by a service",
+   "definition": "The product does not meet the requirement itself. Its requirementImplementations entry for that requirement uses an allowed mechanism from the requirement's canBeSatisfiedBy that references a service definition it consumes, and the setup and version the product pins provide the capability named by the requirement's relatedCapability or, if absent, by that mechanism's criteria. No additional field is used."
+  },
+  {
+   "term": "gap",
+   "definition": "An applicable requirement of the product that is met neither by the product itself nor by a service definition it consumes at the pinned version and setup."
+  },
+  {
+   "term": "definitionVersion",
+   "definition": "The semantic version of a service definition itself, with a changelog. A major version drops or weakens a requirement satisfaction a setup used to provide. It is not the technology release, which productVersion names."
+  },
+  {
+   "term": "technology release",
+   "definition": "A version of a vendor technology, such as SQL Server 2019. Each technology release is its own service definition."
+  },
+  {
+   "term": "acceptable use",
+   "definition": "The Technology Standards page, which lists each capability's implementations with lifecycle status, showing which technologies are invested in and maintained."
+  },
+  {
+   "term": "consuming product",
+   "definition": "A product whose SDP, or whose followed reference architecture, has a consumption link to the service definition."
+  },
+  {
+   "term": "hosted on",
+   "definition": "The line shown on a product's component or service group naming the service definition it uses, linked to that definition's page at the pinned setup."
+  }
+ ],
+ "edge_cases": [
+  {
+   "case": "A product consumes a definition but pins no setup.",
+   "expected": "It draws the base pattern, counts only the definition's own requirement satisfactions, and appears in the impact list with setup '-'.",
+   "applies_to": [
+    "product-hosted-on",
+    "version-change-impact"
+   ]
+  },
+  {
+   "case": "A product pins no version.",
+   "expected": "It follows the current definitionVersion and shows '- (follows current)' as its pinned version.",
+   "applies_to": [
+    "product-hosted-on",
+    "version-change-impact"
+   ]
+  },
+  {
+   "case": "A serviceUses setup names a setup the pinned version does not have.",
+   "expected": "Validation reports an error naming the entry and the definition.",
+   "applies_to": [
+    "product-hosted-on"
+   ]
+  },
+  {
+   "case": "A product pins a version newer than the definition's current definitionVersion.",
+   "expected": "Validation reports an error naming the entry and both versions.",
+   "applies_to": [
+    "product-hosted-on",
+    "version-change-impact"
+   ]
+  },
+  {
+   "case": "A product pins a setup that records no requirementImplementations of its own.",
+   "expected": "The setup's effective satisfactions are the definition's own satisfactions plus any from its addressesQualities; the product's requirements are marked from those.",
+   "applies_to": [
+    "product-hosted-on"
+   ]
+  },
+  {
+   "case": "A product requirement is met by the product itself and also by the pinned service setup.",
+   "expected": "It is marked \"Met by itself\"; the service is not named.",
+   "applies_to": [
+    "product-hosted-on"
+   ]
+  },
+  {
+   "case": "A definition has no deploymentPattern.",
+   "expected": "It validates and is drawn as today, as an empty container; the hosted-on link still opens its page.",
+   "applies_to": [
+    "pattern-and-setups",
+    "product-hosted-on"
+   ]
+  },
+  {
+   "case": "A definition still uses deploymentConfigurations.",
+   "expected": "It loads with a deprecation warning and each entry is read as a setup without requirementImplementations.",
+   "applies_to": [
+    "pattern-and-setups"
+   ]
+  },
+  {
+   "case": "A pattern member refers to a component the definition does not list in internalComponents.",
+   "expected": "Validation reports an error for that member.",
+   "applies_to": [
+    "pattern-and-setups"
+   ]
+  },
+  {
+   "case": "An AI writes a product's pin from the repository.",
+   "expected": "It validates and displays exactly as if a person wrote it; no confirmation is requested.",
+   "applies_to": [
+    "product-hosted-on"
+   ]
+  },
+  {
+   "case": "Change notifications to consuming owners: on the roadmap.",
+   "expected": "Out of scope for this release. DRAFT provides only the consumer impact list (draft impact); the infrastructure team lets consuming owners know through its own channels (D13).",
+   "applies_to": [
+    "version-change-impact"
+   ]
+  },
+  {
+   "case": "A product records a requirement as not-compliant in an entry that references the pinned service, and the pinned service setup provides the requirement's capability.",
+   "expected": "The requirement is marked \"Met by <definition name> <version>, <setup name> (product records not-compliant)\".",
+   "applies_to": [
+    "product-hosted-on"
+   ]
+  },
+  {
+   "case": "A setup records not-compliant for a requirement the definition itself satisfies.",
+   "expected": "That requirement is not in the setup's effective satisfactions. A product pinned to that setup is met by the service only if its allowed evidence references the service and another effective satisfaction of that setup provides the requirement's capability; otherwise the service does not meet it.",
+   "applies_to": [
+    "pattern-and-setups",
+    "product-hosted-on"
+   ]
+  },
+  {
+   "case": "A new definition version keeps a satisfaction but changes its evidence notes.",
+   "expected": "DRAFT cannot tell whether the evidence is weaker; the owning team decides and records change: major when it is. The impact list flags only dropped satisfactions.",
+   "applies_to": [
+    "version-change-impact"
+   ]
+  },
+  {
+   "case": "A service definition provides a capability named by a product requirement, but the product records no requirementImplementations evidence referencing that service.",
+   "expected": "The service does not mark the product requirement as met. The row is \"Met by itself\" if the product has its own evidence; otherwise it is \"Gap\".",
+   "applies_to": [
+    "product-hosted-on",
+    "version-change-impact"
+   ]
+  },
+  {
+   "case": "A product records a requirement as not-applicable on its SDP only.",
+   "expected": "Only the SDP's row for that requirement is left out; rows for the same requirement on placed components stay, unless that component records it as not-applicable too.",
+   "applies_to": [
+    "product-hosted-on"
+   ]
+  },
+  {
+   "case": "A product records not-applicable for a requirement whose naAllowed is not true.",
+   "expected": "Validation reports an error, and the requirement stays listed with its normal status.",
+   "applies_to": [
+    "product-hosted-on"
+   ]
+  },
+  {
+   "case": "A consumed service definition is itself built on another service definition that the product does not consume.",
+   "expected": "Only the consumed definition's satisfactions count; the other definition's satisfactions do not pass through.",
+   "applies_to": [
+    "product-hosted-on"
+   ]
+  },
+  {
+   "case": "A definition carrying deploymentPattern records one of the three exempted requirements.",
+   "expected": "Validation reports an error naming the requirement, because it is not applicable to that definition.",
+   "applies_to": [
+    "pattern-and-setups"
+   ]
+  },
+  {
+   "case": "An earlier changelog entry stores setups: [].",
+   "expected": "That version is stored as having no setups; a product pinned to it uses only that version's definition-level satisfactions and sees no fallback note.",
+   "applies_to": [
+    "product-hosted-on",
+    "version-change-impact"
+   ]
+  },
+  {
+   "case": "The current version removes the setup a product pinned.",
+   "expected": "The impact list flags every requirement the product relies on that setup for with \" (dropped in <current version>)\"; the pinned product still sees the stored earlier setup.",
+   "applies_to": [
+    "version-change-impact"
+   ]
+  },
+  {
+   "case": "A capability implementation marks a service definition deprecated, but the definition's own lifecycleStatus is preferred or absent.",
+   "expected": "Products using the definition get no lifecycle warning; the Technology Standards row shows the implementation status, plus the definition's own status only when it has one and it differs.",
+   "applies_to": [
+    "technology-identity"
+   ]
+  },
+  {
+   "case": "A product needs 99.9% availability, and the pinned service setup provides 99%.",
+   "expected": "DRAFT does not compare levels in text. The product team records satisfied evidence referencing the service only when the service meets the product requirement. If it does not, the product team records not-compliant instead of satisfied.",
+   "applies_to": [
+    "product-hosted-on"
+   ]
+  },
+  {
+   "case": "A product records evidence referencing a service through a mechanism the requirement does not allow, or the referenced definition is not one the product consumes.",
+   "expected": "That entry does not mark the requirement as met by the service.",
+   "applies_to": [
+    "product-hosted-on"
+   ]
+  },
+  {
+   "case": "A new definition version drops one service requirement, but the same setup still provides the capability that the product's evidence references the service for.",
+   "expected": "The product requirement remains met by that service and is not flagged as dropped. It is flagged when the current setup no longer provides the capability.",
+   "applies_to": [
+    "product-hosted-on",
+    "version-change-impact"
+   ]
+  }
+ ]
+}
