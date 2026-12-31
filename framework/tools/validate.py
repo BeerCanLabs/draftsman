@@ -4941,7 +4941,7 @@ def _deployment_configuration_definition_ref_resolves(
     catalog_by_id: dict[str, dict[str, Any]],
     requirement: dict[str, Any] | None,
 ) -> bool:
-    """A product may cite a consumed definition only when the pinned setup provides the capability."""
+    """A product may cite a consumed definition only when the current or pinned setup provides the capability."""
     ref = implementation.get("ref")
     if not is_non_empty(ref):
         return False
@@ -4968,39 +4968,22 @@ def _deployment_configuration_definition_ref_resolves(
             workspace_root=workspace_root,
         )
     )
-    if str(ref) not in consumed:
-        return False
     capability = ""
     criteria = implementation.get("criteria") if isinstance(implementation.get("criteria"), dict) else {}
     if is_non_empty(criteria.get("capability") or criteria.get("concern")):
         capability = str(criteria.get("capability") or criteria.get("concern"))
     elif requirement and is_non_empty(requirement.get("relatedCapability")):
         capability = str(requirement.get("relatedCapability"))
-    if not capability:
-        return False
-    pin = next(
-        (
-            entry
-            for entry in sdp.get("serviceUses") or []
-            if isinstance(entry, dict) and str(entry.get("definition") or "") == str(ref)
-        ),
-        None,
-    )
-    if pin is None or not product_hosted_on.pin_is_valid(sdp, target, pin, consumed):
-        return False
-    version = pin.get("version") if is_non_empty(pin.get("version")) else target.get("definitionVersion")
-    snapshot = product_hosted_on.version_snapshot(target, version)
-    setup_id = str(pin.get("setup") or "")
-    rows = product_hosted_on.effective_rows_for_pin(
+    return product_hosted_on.consumed_definition_provides_capability(
+        sdp,
         target,
-        snapshot,
-        setup_id,
+        capability,
         catalog_by_id,
         _IMPLEMENTATION_CONTEXT.get("requirement_groups") or {},
         set(_IMPLEMENTATION_CONTEXT.get("active_group_ids") or []),
         bool(_IMPLEMENTATION_CONTEXT.get("require_disposition")),
+        consumed,
     )
-    return product_hosted_on.setup_provides_capability(rows, capability)
 
 
 def implementation_resolves(

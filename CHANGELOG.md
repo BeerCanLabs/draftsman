@@ -2,7 +2,7 @@
 
 ### Compatibility Impact
 
-- Backward compatible. Existing root product registrations, synced products, and centrally written service definitions keep working. A payload without `modulePath` is still the root product sync. No forced migration.
+- Backward compatible. Existing root product registrations, synced products, and centrally written service definitions keep working. A payload without `modulePath` is still the root product sync. Unpinned and correctly pinned `deploymentConfiguration` evidence keeps resolving. `deploymentConfiguration` evidence that cites an unconsumed definition, or a pinned setup that does not provide the requirement capability, no longer resolves: incomplete products warn, and complete products fail. No forced migration.
 
 ### Added
 
@@ -34,7 +34,7 @@
 - Removing a handover record after a sync leaves the kept central file valid. The last synced copy stays effective.
 - `team_ci.py handover-drift --base` reports DRIFT only when the change under review edits or deletes the kept central file. The drafting-table validation workflow fetches the history that comparison needs.
 - The receiver publishes an accepted handover delete even though the kept central file still names the uid, and publishes the first handover sync when dropped history introduces one of the three `serviceUses pins version` failures for that uid (not recorded, newer than the current version, or no `definitionVersion`). Setup-pin, type, and other new failures still block publish. The sync pull request reports the allowed failures.
-- `deploymentConfiguration.ref` evidence resolves only when the product consumes that definition and the pinned setup provides the requirement capability.
+- `deploymentConfiguration.ref` evidence resolves only when the product consumes that definition and the current or pinned setup provides the requirement capability. A missing pin follows the current definition.
 - Schema `serviceRole` descriptions match the default `effective_service_role` behavior, including unmarked objects in `catalog/shared-services/` when workspace paths are absent.
 - The receiver gate compares validation failures as a multiset and keeps unprefixed `validate.py` failure lines instead of dropping them.
 - After a handover delete, only dangling references to the removed uid are rewritten to the owning-registration message.
