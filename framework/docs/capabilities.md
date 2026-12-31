@@ -176,7 +176,7 @@ tile named by that domain. A capability with neither field appears in
 Unassigned, which is omitted when empty. Opening a tile shows each
 capability's implementations in declared order, with Kind and Status.
 Status is the implementation lifecycle followed by its meaning:
-`preferred` (invested in and maintained), `existing-only` (maintained for
+`preferred` (in invest), `existing-only` (maintained for
 existing use only), `candidate` (not yet adopted), `deprecated` (being
 phased out), `retired` (no longer available). When a service definition's
 own lifecycle differs, the Status cell adds that definition status. Opening

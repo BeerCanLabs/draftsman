@@ -184,10 +184,14 @@ class OwnershipRuleTests(unittest.TestCase):
         _, out = self.run_validate()
         self.assertEqual(1, len(self.rule_lines(out, DEFINITION)), out)
 
-    def test_no_service_definitions_folder_means_every_object_is_an_instance(self) -> None:
+    def test_default_shared_services_folder_marks_unmarked_objects_as_definitions(self) -> None:
         self.put("engineering", _obj(COMP, "product_component", "Fx Component"))
         self.put("shared-services", _obj(EXT, "runtime_service", "Fx Idp"))
         self.put_relationship(COMP, EXT)
+        _, out = self.run_validate()
+        self.assertEqual(1, len(self.rule_lines(out, DEFINITION)), out)
+        (self.ws / "catalog" / "shared-services" / f"{EXT}.yaml").unlink()
+        self.put("engineering", _obj(EXT, "runtime_service", "Fx Idp"))
         _, out = self.run_validate()
         self.assertEqual([], self.rule_lines(out, DEFINITION), out)
 

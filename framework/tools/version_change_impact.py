@@ -123,13 +123,15 @@ def is_impact_definition(
         return False
     object_type = obj.get("type")
     if object_type == "ai_gateway":
-        role = deployment_pattern.effective_service_role(
-            obj,
-            deployment_pattern.object_source_path(obj),
-            workspace_config,
-            workspace_root,
+        return (
+            deployment_pattern.effective_service_role(
+                obj,
+                deployment_pattern.object_source_path(obj),
+                workspace_config,
+                workspace_root,
+            )
+            == "definition"
         )
-        return role == "definition" or not _text(obj.get("serviceRole"))
     return deployment_pattern.is_definition_object(
         obj,
         path=deployment_pattern.object_source_path(obj),
@@ -346,11 +348,15 @@ def relies_on_rows(
     )
     current_rows = _rows_with_setup_entries(definition, current_setup_id, current_rows)
     relies: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str, str]] = set()
     for row in source_eval.get("requirements") or []:
         if uid not in (row.get("metBy") or []):
             continue
-        key = (_text(row.get("requirementGroup")), _text(row.get("requirementId")))
+        key = (
+            _text(row.get("requirementGroup")),
+            _text(row.get("requirementId")),
+            _text(row.get("appliesToUid")),
+        )
         if key in seen:
             continue
         seen.add(key)
@@ -365,6 +371,7 @@ def relies_on_rows(
             {
                 "requirementGroup": key[0],
                 "requirementId": key[1],
+                "appliesToUid": key[2],
                 "droppedIn": dropped,
                 "label": label,
             }
@@ -464,6 +471,7 @@ def collect_impact(
                     {
                         "requirementGroup": item["requirementGroup"],
                         "requirementId": item["requirementId"],
+                        "appliesToUid": item["appliesToUid"],
                         "droppedIn": item["droppedIn"],
                     }
                     for item in relies

@@ -116,7 +116,12 @@ class VersionChangeImpactTests(unittest.TestCase):
         self.assertEqual(orders["setup"], "multi-az")
         self.assertEqual(
             orders["reliesOn"],
-            [{"requirementGroup": "01JEXAMP00-RG01", "requirementId": "availability-target", "droppedIn": "3.0.0"}],
+            [{
+                "requirementGroup": "01JEXAMP00-RG01",
+                "requirementId": "availability-target",
+                "appliesToUid": "01JEXAMP00-SD01",
+                "droppedIn": "3.0.0",
+            }],
         )
         storefront = payload["consumers"][2]
         self.assertIsNone(storefront["version"])
@@ -260,6 +265,107 @@ class VersionChangeImpactTests(unittest.TestCase):
         self.assertEqual(table.returncode, 0, table.stderr)
         self.assertIn("Orders", table.stdout)
         self.assertNotIn("example/orders", table.stdout)
+
+    def test_definition_level_drop_is_flagged(self) -> None:
+        postgres = self.load_yaml(self.postgres_path())
+        postgres["requirementImplementations"] = []
+        postgres["decisionRecords"] = [
+            item for item in postgres.get("decisionRecords") or [] if item.get("key") != "encryption.atRest"
+        ]
+        self.write_yaml(self.postgres_path(), postgres)
+        table = run_impact(self.workspace, "01JEXAMP00-PG01")
+        self.assertEqual(table.returncode, 0, table.stderr)
+        self.assertIn("example/billing", table.stdout)
+        self.assertIn("encryption-at-rest (dropped in 3.0.0)", table.stdout)
+        payload = json.loads(run_impact(self.workspace, "01JEXAMP00-PG01", "--format", "json").stdout)
+        billing = next(item for item in payload["consumers"] if item["product"] == "example/billing")
+        dropped = [row for row in billing["reliesOn"] if row["requirementId"] == "encryption-at-rest"]
+        self.assertEqual(len(dropped), 1)
+        self.assertEqual(dropped[0]["droppedIn"], "3.0.0")
+
+    def test_version_pin_without_setup_is_listed(self) -> None:
+        orders = self.load_yaml(self.orders_path())
+        orders["serviceUses"] = [{"definition": "01JEXAMP00-PG01", "version": "2.3.0"}]
+        self.write_yaml(self.orders_path(), orders)
+        table = run_impact(self.workspace, "01JEXAMP00-PG01")
+        self.assertEqual(table.returncode, 0, table.stderr)
+        orders_line = next(line for line in table.stdout.splitlines() if line.startswith("example/orders"))
+        self.assertIn("2.3.0", orders_line)
+        self.assertNotIn("multi-az", orders_line)
+        payload = json.loads(run_impact(self.workspace, "01JEXAMP00-PG01", "--format", "json").stdout)
+        pinned = next(item for item in payload["consumers"] if item["product"] == "example/orders")
+        self.assertEqual(pinned["version"], "2.3.0")
+        self.assertIsNone(pinned["setup"])
+
+    def test_setup_pin_without_version_follows_current(self) -> None:
+        orders = self.load_yaml(self.orders_path())
+        orders["serviceUses"] = [{"definition": "01JEXAMP00-PG01", "setup": "multi-az"}]
+        self.write_yaml(self.orders_path(), orders)
+        table = run_impact(self.workspace, "01JEXAMP00-PG01")
+        self.assertEqual(table.returncode, 0, table.stderr)
+        orders_line = next(line for line in table.stdout.splitlines() if line.startswith("example/orders"))
+        self.assertIn("follows current", orders_line)
+        self.assertIn("multi-az", orders_line)
+        self.assertNotIn("dropped in", orders_line)
+        payload = json.loads(run_impact(self.workspace, "01JEXAMP00-PG01", "--format", "json").stdout)
+        pinned = next(item for item in payload["consumers"] if item["product"] == "example/orders")
+        self.assertIsNone(pinned["version"])
+        self.assertEqual(pinned["setup"], "multi-az")
+        self.assertTrue(all(row["droppedIn"] is None for row in pinned["reliesOn"]))
+
+    def test_relied_on_rows_keep_each_satisfying_object(self) -> None:
+        group_path = self.workspace / "configurations" / "requirement-groups" / "requirement-group-example-product.yaml"
+        group = self.load_yaml(group_path)
+        group["appliesTo"].append("data_component")
+        self.write_yaml(group_path, group)
+        component_dir = self.orders_path().parent / "catalog" / "data-components"
+        first = self.load_yaml(component_dir / "data-component-orders-data.yaml")
+        encryption = {
+            "requirementGroup": "01JEXAMP00-RG01",
+            "requirementId": "encryption-at-rest",
+            "status": "satisfied",
+            "mechanism": "deploymentConfiguration",
+            "ref": "01JEXAMP00-PG01",
+            "criteria": {"capability": "01JEXAMP00-CA03"},
+        }
+        first["requirementImplementations"] = [encryption]
+        self.write_yaml(component_dir / "data-component-orders-data.yaml", first)
+        second = dict(first)
+        second["uid"] = "01JEXAMP00-DC11"
+        second["name"] = "Orders archive"
+        self.write_yaml(component_dir / "data-component-orders-archive.yaml", second)
+        orders = self.load_yaml(self.orders_path())
+        orders["serviceGroups"][0]["deployableObjects"].append(
+            {"ref": "01JEXAMP00-DC11", "diagramTier": "data", "networkZone": "data"}
+        )
+        self.write_yaml(self.orders_path(), orders)
+        payload = json.loads(run_impact(self.workspace, "01JEXAMP00-PG01", "--format", "json").stdout)
+        pinned = next(item for item in payload["consumers"] if item["product"] == "example/orders")
+        encryption_rows = [row for row in pinned["reliesOn"] if row["requirementId"] == "encryption-at-rest"]
+        applies = {row["appliesToUid"] for row in encryption_rows}
+        self.assertEqual(applies, {"01JEXAMP00-DC01", "01JEXAMP00-DC11"})
+        self.assertEqual(len(encryption_rows), 2)
+
+    def test_ai_gateway_instance_is_not_an_impact_definition(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "framework" / "tools"))
+        import version_change_impact  # noqa: E402
+
+        gateway = {
+            "uid": "01JEXAMP00-AG01",
+            "type": "ai_gateway",
+            "name": "Example gateway instance",
+            "serviceRole": "",
+            "_source": str(self.workspace / "catalog" / "engineering" / "ai-gateway-instance.yaml"),
+        }
+        self.assertFalse(
+            version_change_impact.is_impact_definition(
+                gateway,
+                workspace_config={"paths": {"catalogFolders": ["engineering", "shared-services"]}},
+                workspace_root=self.workspace,
+            )
+        )
+        gateway["serviceRole"] = "definition"
+        self.assertTrue(version_change_impact.is_impact_definition(gateway))
 
     def test_docs_state_list_only_and_no_notices(self) -> None:
         docs = (REPO_ROOT / "framework" / "docs" / "deployment-patterns.md").read_text(encoding="utf-8")

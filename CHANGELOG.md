@@ -17,7 +17,7 @@
 - Validation error when `definitionVersion` is not `MAJOR.MINOR.PATCH` with an optional leading `v`.
 - Capability implementations may reference a host service definition.
 - [Technology Identity](framework/docs/technology-identity.md) and authoring-skill guidance that technology releases are separate definitions.
-- `draft impact <uid>` lists each consuming product, its owner, consumption links, pinned version and setup, and the requirements it relies on that definition for. Dropped satisfactions are flagged `(dropped in <current version>)`. `--format json` prints the same consumers. The definition page shows the same table in Consuming products.
+- `draft impact <uid>` lists each consuming product, its owner, consumption links, pinned version and setup, and the requirements it relies on that definition for. Dropped satisfactions are flagged `(dropped in <current version>)`. `--format json` prints the same consumers. The definition page shows the same table in Consuming products. Listing consuming products and version pinning are shipped; notifications remain future work.
 - Earlier changelog entries keep that version's setups and requirement satisfactions so a product pinned to the earlier version stays unchanged until it adopts. If those setups were not stored, the product sees the current ones with a note.
 
 ### Changed
@@ -34,16 +34,23 @@
 - An invalid base `deploymentPattern` is not drawn; the definition page and `generate_diagram.py --definition` show `Deployment pattern cannot be drawn: see validation errors`.
 - Structured `removesMembers` matches a member's effective role, including a role inherited from `internalComponents`. `patternVariants[].configuration` is rejected whenever it is present.
 - A variant error stays on that setup's panel and does not hide the base pattern. Definition pages are built only for definitions, including when instance role is inferred from location. A definition with neither `deploymentPattern` nor `setups` shows its Requirements satisfied table without an empty pattern diagram.
-- Whether an object is a definition is decided in one place: declared `serviceRole`, then workspace definition folders, then the default `shared-services` and `service-definitions` folders.
+- Whether an object is a definition is decided in one place: declared `serviceRole`, then workspace definition folders, then the default `shared-services` folder. `catalog/service-definitions` counts only when `paths.serviceDefinitionsFolder` names it. Folder matching uses paths relative to the workspace root.
 - Technology Standards now shows service-definition implementations with their own Kind and status meaning, so two releases of one technology are readable as separate acceptable-use rows.
-- The generated Technology Standards index keeps each capability's declared implementation order, so SQL Server 2019 stays ahead of SQL Server 2016 when that is how the capability lists them.
+- The generated Technology Standards index keeps each capability's declared implementation order, so each technology release stays a separate definition in the order the capability lists them.
 - Product deployment diagrams link the whole `hosted on` line, draw the consuming component before the pinned pattern, and show that line on substrate and edge-device boxes. A pin with a version and no setup draws that stored version's pattern.
 - A placed product component whose `runsOn` names a definition other than the group substrate is drawn inside that definition's container, with the hosted-on link and pinned pattern. Standalone `diagrams/` pages link those lines to the catalog browser.
 - Catalog loaders record each object's source path, so a definition that omits `serviceRole` and lives in `catalog/shared-services/` is still treated as a definition by validation and by the deployment diagram.
+- Definition folder matching uses paths relative to the workspace root, so a parent directory named `shared-services` does not make instances look like definitions.
+- A product component drawn inside the definition named by its `runsOn` no longer emits a stale substrate conflict warning.
+- Standalone diagram HTML keeps catalog `index.html` hosted-on links unless the page itself is written under `diagrams/`.
+- Technology Standards labels `preferred` as in invest.
+- `draft impact` treats a deprecated `ai_gateway` as a definition only when `effective_service_role` resolves definition.
+- Impact relied-on rows keep each satisfying object, so two objects on the same product are not collapsed.
+- `/draft` routing lists `impact` as a direct action.
 
 ### Migration Notes
 
-- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition and add `serviceUses` on a product to pin a consumed definition version and setup. When publishing a new definition version, copy the replaced version's setups and requirement satisfactions into its changelog entry if products may remain pinned to it, run `draft impact`, and notify consuming owners through the team's own channels. Existing definitions without those fields continue to validate.
+- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition and add `serviceUses` on a product to pin a consumed definition version and setup. When publishing a new definition version, copy the replaced version's setups and requirement satisfactions into its changelog entry if products may remain pinned to it, run `draft impact`, and notify consuming owners through the team's own channels. Existing definitions without those fields continue to validate. After refresh, run `validate.py --write-baseline` if existing relationships on unmarked objects in the default `shared-services` folder are reported as `relationship-definition-endpoint`; those existing uses stay baseline warnings.
 
 ## 1.29.0 - 2026-12-30
 

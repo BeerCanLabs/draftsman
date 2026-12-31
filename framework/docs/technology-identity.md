@@ -45,8 +45,8 @@ validation error naming the entry.
 ## Acceptable use
 
 Acceptable use is the Technology Standards page. It lists each capability's
-implementations with lifecycle status, showing which technologies are invested
-in and maintained.
+implementations with lifecycle status, showing which technologies are in
+invest.
 
 A capability implementation `ref` may be a technology component or a service
 definition. The capability owner sets `implementations[].lifecycleStatus`. The
@@ -55,7 +55,7 @@ fields are independent.
 
 | Status | Meaning |
 |---|---|
-| `preferred` | invested in and maintained |
+| `preferred` | in invest |
 | `existing-only` | maintained for existing use only |
 | `candidate` | not yet adopted |
 | `deprecated` | being phased out |

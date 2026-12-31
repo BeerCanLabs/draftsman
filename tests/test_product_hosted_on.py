@@ -279,14 +279,22 @@ class ProductHostedOnTests(unittest.TestCase):
             cwd=str(REPO_ROOT),
         )
         self.assertEqual(diagram.returncode, 0, diagram.stderr)
+        self.assertNotIn("conflict: Storefront runsOn Example VM host", diagram.stderr)
         text = output.read_text(encoding="utf-8")
         self.assertRegex(text, r'<a class="hosted-on" href="[^"]+">\s*<text class="gl hosted-on-line"[^>]*>hosted on Example VM host</text>')
         self.assertIn("Host kind: virtual machine", text)
         self.assertIn("Operations", text)
-        storefront_at = text.find(">Storefront</text>")
-        host_at = text.find("Host kind: virtual machine")
-        self.assertGreater(storefront_at, 0)
-        self.assertGreater(host_at, storefront_at)
+        deployment = text.split('id="deployment"', 1)[1]
+        self.assertRegex(
+            deployment,
+            r'<g class="group" data-id="01JEXAMP00-HS01"[^>]*>[\s\S]*data-id="01JEXAMP00-HS02:01JEXAMP00-PC01"',
+        )
+        self.assertRegex(
+            deployment,
+            r'<g class="group store" data-id="01JEXAMP00-HS02:01JEXAMP00-PC01"[^>]*>[\s\S]*<g class="node" data-id="01JEXAMP00-PC01">[\s\S]*?</g>\s*</g>',
+        )
+        self.assertNotIn("conflict: Storefront runsOn Example VM host", text)
+        self.assertNotIn("Recorded conflicts", text)
 
     def test_standalone_diagram_page_links_to_catalog(self) -> None:
         site = Path(self._tmp.name) / "site" / "index.html"
@@ -309,6 +317,31 @@ class ProductHostedOnTests(unittest.TestCase):
         text = output.read_text(encoding="utf-8")
         self.assertRegex(text, r'<a class="hosted-on" href="[^"]+">\s*<text class="gc hosted-on-line"[^>]*>hosted on Example container host</text>')
         self.assertRegex(text, r'<a class="hosted-on" href="[^"]+setup=standard[^"]*">\s*<text class="gl hosted-on-line"[^>]*>hosted on Example Load Balancer</text>')
+
+    def test_svg_dir_named_diagrams_keeps_html_hrefs_unprefixed(self) -> None:
+        output = Path(self._tmp.name) / "storefront.html"
+        svg_dir = Path(self._tmp.name) / "diagrams"
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(DIAGRAM),
+                "--workspace",
+                str(FIXTURE),
+                "--sdp",
+                "01JEXAMP00-SD03",
+                "--output",
+                str(output),
+                "--svg-dir",
+                str(svg_dir),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = output.read_text(encoding="utf-8")
+        self.assertRegex(text, r'<a class="hosted-on" href="index\.html\?[^"]+">')
+        self.assertNotRegex(text, r'<a class="hosted-on" href="\.\./index\.html')
 
     def test_no_setup_earlier_pin_draws_stored_pattern(self) -> None:
         postgres_path = self.workspace / "catalog" / "shared-services" / "data-store-services" / "data-store-service-postgresql-database.yaml"
