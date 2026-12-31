@@ -1,0 +1,11 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-DR01
+type: decision_record
+name: PostgreSQL encryption at rest
+category: decision
+status: accepted
+catalogStatus: complete
+lifecycleStatus: preferred
+owner:
+  team: platform-engineering
+decisionRationale: Storage volumes and backups are encrypted with managed keys.

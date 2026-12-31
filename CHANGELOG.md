@@ -1,3 +1,33 @@
+## Unreleased
+
+### Compatibility Impact
+
+- Backward compatible. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. No forced migration.
+
+### Added
+
+- Optional `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` on runtime, data store, network, and host definitions.
+- Setup `requirementImplementations` record the requirements each named setup satisfies, using the existing requirement evidence mechanisms.
+- The definition page shows the cloud-neutral pattern, Requirements satisfied tables, setup panels, version, and changelog. `generate_diagram.py --definition` writes the base pattern and one diagram per setup.
+
+### Changed
+
+- A definition that carries `deploymentPattern` is exempt only from `runtime-substrate` and the two data-classification requirements. Availability and failure domain stay required and may be satisfied by a setup.
+- Named setups replace `deploymentConfigurations` on definitions. Instances keep `deploymentConfigurations` unchanged.
+
+### Fixed
+
+- Definition pages and diagrams now have a place to show a service definition's cloud-neutral pattern, named setups, and the requirements each setup satisfies.
+- A data store definition that carries `deploymentPattern` is exempt from inherited `runtime-substrate`, and recording that requirement on the definition or a setup is a validation error.
+- An invalid base `deploymentPattern` is not drawn; the definition page and `generate_diagram.py --definition` show `Deployment pattern cannot be drawn: see validation errors`.
+- Structured `removesMembers` matches a member's effective role, including a role inherited from `internalComponents`. `patternVariants[].configuration` is rejected whenever it is present.
+- A variant error stays on that setup's panel and does not hide the base pattern. Definition pages are built only for definitions, including when instance role is inferred from location. A definition with neither `deploymentPattern` nor `setups` shows its Requirements satisfied table without an empty pattern diagram.
+- Whether an object is a definition is decided in one place: declared `serviceRole`, then workspace definition folders, then the default `shared-services` and `service-definitions` folders.
+
+### Migration Notes
+
+- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement.
+
 ## 1.29.0 - 2026-12-30
 
 ### Compatibility Impact

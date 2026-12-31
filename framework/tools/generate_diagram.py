@@ -4171,6 +4171,10 @@ def _check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) 
             parser.error("--write-layout requires --sdp")
         if args.placed_only:
             parser.error("--write-layout cannot be combined with --placed-only (the layout would drop nodes the full drawing shows)")
+    if args.definition and args.sdp is not None:
+        parser.error("--definition cannot be combined with --sdp")
+    if args.definition and args.all:
+        parser.error("--definition cannot be combined with --all")
     if args.all:
         if args.output_dir is None:
             parser.error("--all requires --output-dir DIR")
@@ -4264,6 +4268,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Render a DRAFT deployment pattern as a visual diagram page.")
     parser.add_argument("--workspace", type=Path, default=DEFAULT_WORKSPACE_ROOT, help="Workspace root containing catalog/.")
     parser.add_argument("--sdp", help="Deployment pattern name, alias or uid. Optional when only one exists.")
+    parser.add_argument("--definition", help="Service definition name, alias or uid. Renders the definition deployment pattern and one diagram per setup.")
     parser.add_argument("--output", type=Path, help="Output HTML file. Default: <slug>-architecture.html in the current directory.")
     parser.add_argument("--placed-only", action="store_true", help="Limit scope to objects placed in a service group.")
     parser.add_argument("--list", action="store_true", help="List deployment patterns and exit.")
@@ -4282,9 +4287,59 @@ def main(argv: list[str] | None = None) -> int:
         for pattern in sdps(load_catalog(args.workspace)):
             print(f"{pattern.get('uid')}\t{pattern.get('name')}")
         return 0
+    if args.definition:
+        return _render_definition(args)
     if args.all:
         return _render_all(args)
     return _render_single(args)
+
+
+def _render_definition(args: argparse.Namespace) -> int:
+    from generate_browser import load_objects
+    import deployment_pattern
+
+    catalog = load_objects(args.workspace)
+    workspace_config: dict = {}
+    config_path = args.workspace / ".draft" / "workspace.yaml"
+    if config_path.exists():
+        try:
+            loaded = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+            if isinstance(loaded, dict):
+                workspace_config = loaded
+        except Exception:
+            workspace_config = {}
+    wanted = args.definition.strip().lower()
+    matches = [
+        obj for obj in catalog.values()
+        if deployment_pattern.is_definition_object(
+            obj,
+            path=Path(str(obj["_source"])) if obj.get("_source") else None,
+            workspace_config=workspace_config,
+            workspace_root=args.workspace,
+        )
+        and wanted in {
+            str(obj.get("uid") or "").lower(),
+            str(obj.get("name") or "").lower(),
+            *[str(alias).lower() for alias in (obj.get("aliases") or [])],
+        }
+    ]
+    if len(matches) != 1:
+        print(f"error: expected one service definition matching {args.definition}", file=sys.stderr)
+        return 1
+    obj = matches[0]
+    page = deployment_pattern.render_definition_diagram_page(
+        obj,
+        catalog,
+        path=Path(str(obj["_source"])) if obj.get("_source") else None,
+        workspace_config=workspace_config,
+        workspace_root=args.workspace,
+    )
+    stem = re.sub(r"[^a-z0-9]+", "-", str(obj.get("name") or obj.get("uid")).lower()).strip("-")
+    output = args.output or Path(f"{stem}-definition-pattern.html")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(page, encoding="utf-8")
+    print(f"Wrote {output}")
+    return 0
 
 
 if __name__ == "__main__":

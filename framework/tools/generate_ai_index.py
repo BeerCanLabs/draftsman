@@ -35,6 +35,7 @@ FRAMEWORK_ENTRYPOINTS = [
     ("framework/docs/how-to-add-objects.md", "Practical object authoring workflow."),
     ("framework/docs/workspaces.md", "Private workspace layout and source-based workflow."),
     ("framework/docs/requirement-groups.md", "Unified requirement group authoring and validation behavior."),
+    ("framework/docs/deployment-patterns.md", "Cloud-neutral deployment patterns, named setups, and definition versions."),
     ("framework/docs/capabilities.md", "Capability object model and implementation lookup behavior."),
     ("framework/docs/drafting-sessions.md", "How to persist incomplete authoring work."),
     ("framework/tools/validate.py", "Executable validation for schemas, RequirementGroups, capabilities, and references."),

@@ -1,0 +1,45 @@
+---
+type: documentation
+title: "Deployment patterns and setups"
+description: "Cloud-neutral deployment patterns, named setups, and definition versions on service definitions."
+tags:
+  - draft
+  - documentation
+  - deployment_pattern
+timestamp: 2026-12-31T00:00:00-07:00
+---
+# Deployment patterns and setups
+
+A service definition (`runtime_service`, `data_store_service`, `network_service`,
+or `host` with effective `serviceRole: definition`) may carry:
+
+- `deploymentPattern`: the cloud-neutral architectural shape, including logical
+  zones, groups of the definition's `internalComponents`, and embedded external
+  interactions
+- `setups`: named ways the definition can be deployed, each recording the
+  requirements that setup satisfies in `requirementImplementations`
+- `definitionVersion` and `changelog`: the semantic version of the definition
+  itself, which is not the technology release in `productVersion`
+
+The pattern names no concrete host, server, cloud, or environment. `hostKind`
+states the kind of runtime (`virtual_machine`, `container`, `managed_service`,
+`bare_metal`, or `serverless`). A definition that carries `deploymentPattern` is
+exempt only from `runtime-substrate` and the two data-classification
+requirements. Availability and failure domain stay required.
+
+`setups` replaces `deploymentConfigurations` on definitions. A leftover
+`deploymentConfigurations` list still loads, prints
+`WARNING deprecated field deploymentConfigurations on <uid>: use setups`, and is
+read as setups without `requirementImplementations`. A definition may not carry
+both fields.
+
+Each setup `requirementImplementations` entry uses the existing requirement
+model: `requirementGroup`, `requirementId`, `status`, and evidence through
+`mechanism`, `key`, `ref`, or `notes`. Requirements come from always-on
+RequirementGroups and from workspace groups listed in
+`.draft/workspace.yaml`. There is no fixed list of topics.
+
+The definition page in the generated browser shows the base pattern, the
+definition's Requirements satisfied table, one panel per setup, and the
+changelog. `generate_diagram.py --definition NAME` writes the base pattern and
+one diagram per setup.

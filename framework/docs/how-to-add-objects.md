@@ -80,7 +80,9 @@ evidence instead of adding rationale.
 
 ## Model Deployment Configurations
 
-When a host, runtime service, network service, or other deployable service supports different deployment topology variants (e.g. active-passive, active-active, standalone), these are modeled using the `deploymentConfigurations` list on the object.
+When a host, runtime service, network service, or other deployable service supports different deployment topology variants (e.g. active-passive, active-active, standalone), definitions record those variants as `setups`. Each setup names the requirements it satisfies, with evidence, in `requirementImplementations`. A definition may also embed a cloud-neutral `deploymentPattern`. See [deployment-patterns.md](deployment-patterns.md).
+
+`deploymentConfigurations` remains valid on instances. On a definition it still loads with a deprecation warning and is read as setups.
 
 Each configuration entry requires:
 - `id`: A unique string ID (e.g., `standalone`, `ha`).

@@ -21,6 +21,7 @@ from uid_utils import UID_PATTERN_TEXT, generate_uid
 from protocol_families import family
 from exposure import EDGE_SLOTS as EXPOSURE_EDGE_SLOTS
 import registration_policy
+import deployment_pattern
 try:
     from domain_layout import (
         DOMAIN_LABEL_KEYS,
@@ -2446,9 +2447,15 @@ def mechanism_satisfied(obj: dict[str, Any], mechanism: dict[str, Any], catalog_
     if mechanism_type == "deploymentConfiguration":
         quality = mechanism.get("criteria", {}).get("quality")
         configurations = obj.get("deploymentConfigurations", [])
-        if not isinstance(configurations, list):
+        setups = obj.get("setups", [])
+        candidates = []
+        if isinstance(configurations, list):
+            candidates.extend(configurations)
+        if isinstance(setups, list):
+            candidates.extend(setups)
+        if not candidates:
             return False
-        for configuration in configurations:
+        for configuration in candidates:
             if not isinstance(configuration, dict):
                 continue
             qualities = configuration.get("addressesQualities", [])
@@ -3344,7 +3351,10 @@ def validate_standard(
                 failures.append(f"{path}: {field} references unknown object '{ref}'")
     if object_type in SERVICE_TYPES:
         if obj.get("deliveryModel") == "self-managed":
-            for field in ("host", "primaryTechnologyComponent"):
+            required_fields = ["primaryTechnologyComponent"]
+            if not deployment_pattern.carries_deployment_pattern(obj):
+                required_fields.insert(0, "host")
+            for field in required_fields:
                 if not is_non_empty(obj.get(field)):
                     failures.append(f"{path}: {object_type} with deliveryModel self-managed must declare {field}")
         for field in ("host", "primaryTechnologyComponent"):
@@ -4612,8 +4622,12 @@ def find_relationship_for_implementation(
 
 
 def find_deployment_configuration(obj: dict[str, Any], implementation: dict[str, Any]) -> bool:
-    configurations = obj.get("deploymentConfigurations", [])
-    if not isinstance(configurations, list):
+    configurations = []
+    for field in ("deploymentConfigurations", "setups"):
+        value = obj.get(field, [])
+        if isinstance(value, list):
+            configurations.extend(value)
+    if not configurations:
         return False
     key = implementation.get("key")
     ref = implementation.get("ref")
@@ -5040,7 +5054,19 @@ def validate_applicable_requirements(
         for requirement in requirements:
             if not isinstance(requirement, dict) or not requirement_applies_to_object(requirement, obj):
                 continue
+            if deployment_pattern.requirement_exempted(obj, group_id, str(requirement.get("id") or "")):
+                continue
             valid, message = validate_requirement(obj, requirement, group_id, catalog_by_id)
+            if not valid and deployment_pattern.definition_requirement_satisfied_by_setups(
+                obj,
+                group_id,
+                requirement,
+                catalog_by_id,
+                requirement_groups,
+                active_group_ids or set(),
+                require_active_group_disposition,
+            ):
+                valid = True
             if not valid:
                 record_requirement_gap(obj, path, message, failures, warnings)
     validate_requirement_implementations(
@@ -6016,6 +6042,21 @@ def main(argv: list[str] | None = None) -> int:
                 warnings,
                 active_group_ids,
                 require_active_group_disposition,
+            )
+        if obj.get("type") in deployment_pattern.PATTERN_FIELD_TYPES or any(
+            field in obj for field in ("deploymentPattern", "setups", "definitionVersion", "changelog")
+        ):
+            deployment_pattern.validate_definition_fields(
+                obj,
+                path,
+                catalog_by_id,
+                requirement_groups,
+                active_group_ids,
+                require_active_group_disposition,
+                failures,
+                warnings,
+                workspace_config=exposure_role_context.get("workspace_config") or {},
+                workspace_root=workspace_root,
             )
         if obj.get("type") == "reference_architecture":
             validate_ra(

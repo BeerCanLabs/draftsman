@@ -5142,6 +5142,51 @@ function abbDetailMarkup(object) {
   `;
 }
 
+function definitionPatternMarkup(object) {
+  const page = object.definitionPage;
+  if (!page) return '';
+  const setups = Array.isArray(page.setups) ? page.setups : [];
+  const changelog = Array.isArray(page.changelog) ? page.changelog : [];
+  const setupPanels = setups.map(setup => `
+    <section class="section-card definition-setup" id="setup-${escapeHtml(setup.id || '')}">
+      <h3>Setup: ${escapeHtml(setup.name || setup.id || '')}</h3>
+      ${setup.description ? `<div class="interaction-notes">${escapeHtml(setup.description)}</div>` : ''}
+      ${setup.diagramHtml || ''}
+      <h4>Requirements satisfied</h4>
+      ${setup.tableHtml || '<div class="definition-none">No requirements satisfied recorded</div>'}
+      ${setup.detailsHtml || ''}
+    </section>
+  `).join('');
+  const changelogTable = changelog.length ? `
+    <section class="section-card">
+      <h3>Changelog</h3>
+      <table class="conn-table">
+        <thead><tr><th>Version</th><th>Date</th><th>Change</th><th>Summary</th></tr></thead>
+        <tbody>
+          ${changelog.map(entry => `<tr><td>${escapeHtml(entry.version || '')}</td><td>${escapeHtml(entry.date || '')}</td><td>${escapeHtml(entry.change || '')}</td><td>${escapeHtml(entry.summary || '')}</td></tr>`).join('')}
+        </tbody>
+      </table>
+    </section>
+  ` : '';
+  if (!page.showDeploymentPattern && !page.showRequirementsTable && !setupPanels && !changelogTable) return '';
+  return `
+    ${page.showDeploymentPattern ? `
+      <section class="section-card">
+        <h3>Deployment pattern</h3>
+        ${page.basePatternHtml || ''}
+        ${page.definitionTableHtml ? `<h4>Requirements satisfied</h4>${page.definitionTableHtml}` : ''}
+      </section>
+    ` : (page.definitionTableHtml ? `
+      <section class="section-card">
+        <h3>Requirements satisfied</h3>
+        ${page.definitionTableHtml}
+      </section>
+    ` : '')}
+    ${setupPanels}
+    ${changelogTable}
+  `;
+}
+
 function deploymentConfigurationsMarkup(object) {
   const configurations = object.deploymentConfigurations || [];
   if (!configurations.length) {
@@ -6631,7 +6676,7 @@ function renderDetailView() {
     <section class="header-card">
       <div class="header-top">
         <div class="header-title">
-          <h2>${escapeHtml(object.name)}</h2>
+          <h2>${escapeHtml(object.name)}${object.definitionVersion ? ` <span class="definition-version">Version ${escapeHtml(object.definitionVersion)}</span>` : ''}</h2>
           <div class="object-id">${escapeHtml(object.id)}</div>
         </div>
         <div class="badges">
@@ -6746,13 +6791,14 @@ function renderDetailView() {
   } else if (DEPLOYABLE_STANDARD_TYPES.includes(object.type)) {
     detailBody = `
       ${headerMarkup}
+      ${definitionPatternMarkup(object)}
       ${architectureDetailMarkup(object, object, object)}
       ${secondaryDetailMarkup([
         { title: 'Delivery Details', body: deliveryModelDetailMarkup(object) },
         { title: 'Interfaces and Listeners', body: interfacesListenersMarkup(object) },
         { title: 'Owned Listeners', body: ownedListenersMarkup(object) },
         { title: 'Requirement Evidence', body: requirementEvidenceMarkup(object) },
-        { title: 'Deployment Configurations', body: deploymentConfigurationsMarkup(object) },
+        { title: 'Deployment Configurations', body: object.definitionPage ? '' : deploymentConfigurationsMarkup(object) },
         { title: 'References', body: usedByMarkup(object) }
       ])}
     `;

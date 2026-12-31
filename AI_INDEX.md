@@ -55,6 +55,7 @@ the selected framework schemas/configurations, provider packs, and workspace YAM
 | framework/docs/how-to-add-objects.md | Practical object authoring workflow. |
 | framework/docs/workspaces.md | Private workspace layout and source-based workflow. |
 | framework/docs/requirement-groups.md | Unified requirement group authoring and validation behavior. |
+| framework/docs/deployment-patterns.md | Cloud-neutral deployment patterns, named setups, and definition versions. |
 | framework/docs/capabilities.md | Capability object model and implementation lookup behavior. |
 | framework/docs/drafting-sessions.md | How to persist incomplete authoring work. |
 | framework/tools/validate.py | Executable validation for schemas, RequirementGroups, capabilities, and references. |
@@ -78,6 +79,7 @@ the selected framework schemas/configurations, provider packs, and workspace YAM
 | framework/docs/decentralized-sdp-setup.md | Decentralized SoftwareDeploymentPatterns & Product Registration | How product engineering teams keep SoftwareDeploymentPatterns in their own repos, register with drafting-table, and s... |
 | framework/docs/decision-records.md | DecisionRecords | DecisionRecords are first-class records for known risks, |
 | framework/docs/delivery-models.md | Delivery Models | Delivery models explain how a deployable service is operated. |
+| framework/docs/deployment-patterns.md | Deployment patterns and setups | Cloud-neutral deployment patterns, named setups, and definition versions on service definitions. |
 | framework/docs/design-principles.md | Design Principles | DRAFT is opinionated. |
 | framework/docs/draft-admins-onboarding.md | Draft Admins Onboarding Guide | As a Draft Admin, you own the DRAFT **platform configuration** and **governance layers** inside the repository. |
 | framework/docs/drafting-sessions.md | DraftingSessions | A DraftingSession is a machine-readable record of partial architecture work. |
