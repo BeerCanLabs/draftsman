@@ -194,5 +194,8 @@ fieldDescriptions:
   businessContext: Workspace business taxonomy mapping for portfolio and pillar grouping.
   repository: Source repository details including web URL, default branch, and optional permanent GitHub ids.
   sdpManifest: Location and linkage mode of the product SDP manifest or the module .draft folder.
-  handover: Optional record that this module registration owns a centrally written uid.
+  handover: >
+    Optional record that this module registration owns a centrally written uid. handover.uids
+    lists exactly one uid. After the first successful sync the module cache copy is effective
+    and the central catalog file stays in place.
 uidPattern: ^[0-9A-HJKMNP-TV-Z]{10}-[0-9A-HJKMNP-TV-Z]{4}$

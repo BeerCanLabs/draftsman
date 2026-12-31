@@ -644,6 +644,12 @@ def uid_owners(workspace: Path, own_slug: str, own_legacy: Path, own_module_fold
                 owners.setdefault(str(obj["uid"]), f'registration "{module_name}"')
             else:
                 owners.setdefault(str(obj["uid"]), f"another product ({relative.parts[0].removesuffix('.yaml')})")
+    for uid, name in module_sync.handover_owner_names(workspace).items():
+        current = owners.get(uid)
+        if current in (None, "the central catalog"):
+            owners[uid] = f'registration "{name}"'
+    for uid, held in module_sync.held_module_uids(workspace).items():
+        owners.setdefault(uid, f'registration "{held.get("name") or held.get("uid")}"')
     return owners
 
 
@@ -708,6 +714,8 @@ def known_uids(workspace: Path, own_slug: str, own_legacy: Path, own_module_fold
             if not module_sync.cache_file_is_loaded(path, workspace):
                 continue
             if resolved == legacy:
+                continue
+            if module_sync.is_superseded_central_file(path, workspace):
                 continue
             if own_module is not None:
                 if own_module == resolved or own_module in resolved.parents:
@@ -779,7 +787,7 @@ def receive(workspace: Path, payload: dict[str, Any], *, central_repository: str
                 source_path, text = next(iter(payload["files"].items()))
                 objects[source_path] = parse_module_object(source_path, text, module_sync.registration_kind(registration))
                 targets[PurePosixPath(module_sync.module_manifest_name(module_sync.registration_kind(registration)))] = text
-                check_module_ownership(workspace, repository, objects, module_folder)
+                check_module_ownership(workspace, repository, objects, module_folder, registration)
                 check_references(workspace, repository, objects, module_folder)
         else:
             for source_path, text in sorted(payload["files"].items()):
@@ -803,16 +811,33 @@ def receive(workspace: Path, payload: dict[str, Any], *, central_repository: str
     if module_folder:
         module_dir = folder / module_folder
         if payload["action"] == "delete":
-            if module_dir.exists():
-                result.removed = sorted(rel(workspace, p) for p in module_dir.rglob("*") if p.is_file())
-                shutil.rmtree(module_dir)
-            if folder.exists() and not any(folder.iterdir()):
-                folder.rmdir()
-            result.message = (
-                f"removed the cached module for {repository} modulePath {payload['modulePath']}"
-                if result.removed else f"nothing cached for {repository} modulePath {payload['modulePath']}"
-            )
+            cached_uid = module_sync.cached_module_uid(workspace, registration)
+            already_removed = module_sync.removed_module_uid(workspace, registration)
+            keep_ownership = bool(cached_uid and module_sync.handover_uid(registration) == cached_uid)
+            if already_removed and not cached_uid:
+                result.message = f"nothing cached for {repository} modulePath {payload['modulePath']}"
+            else:
+                if module_dir.exists():
+                    result.removed = sorted(rel(workspace, p) for p in module_dir.rglob("*") if p.is_file())
+                    shutil.rmtree(module_dir)
+                if keep_ownership and cached_uid:
+                    marker = module_sync.write_removed_marker(workspace, registration, cached_uid)
+                    result.written.append(rel(workspace, marker))
+                    result.removed = sorted(set(result.removed) - set(result.written))
+                    result.message = (
+                        f"removed the cached module for {repository} modulePath {payload['modulePath']}; "
+                        f"{cached_uid} stays owned by registration \"{registration.get('name')}\""
+                    )
+                else:
+                    if folder.exists() and not any(folder.iterdir()):
+                        folder.rmdir()
+                    result.message = (
+                        f"removed the cached module for {repository} modulePath {payload['modulePath']}"
+                        if result.removed else f"nothing cached for {repository} modulePath {payload['modulePath']}"
+                    )
         else:
+            first_handover = module_sync.first_sync_after_handover(workspace, registration)
+            synced = next(iter(objects.values()), {})
             if module_dir.exists():
                 result.removed = sorted(rel(workspace, p) for p in module_dir.rglob("*") if p.is_file())
                 shutil.rmtree(module_dir)
@@ -825,6 +850,10 @@ def receive(workspace: Path, payload: dict[str, Any], *, central_repository: str
             result.message = (
                 f"stored {len(result.written)} file(s) at .draft/external_sdps/{slug}/{module_folder}/"
             )
+            if first_handover:
+                warning = module_sync.handover_content_warning(workspace, registration, synced)
+                if warning:
+                    result.warnings.append(warning)
         if result.warnings:
             result.message += " Warning: " + " ".join(result.warnings)
         return result
@@ -892,12 +921,32 @@ def parse_module_object(path: str, text: str, kind: str) -> dict[str, Any]:
 
 
 def check_module_ownership(workspace: Path, repository: str, objects: dict[str, dict[str, Any]],
-                           own_module_folder: str) -> None:
+                           own_module_folder: str, registration: Mapping[str, Any] | None = None) -> None:
     owners = uid_owners(workspace, product_slug(repository), legacy_flat_file(workspace, repository), own_module_folder)
+    registration = registration or {}
+    handover = module_sync.handover_uid(registration)
+    name = str(registration.get("name") or registration.get("uid") or "")
     for path, obj in objects.items():
         uid = str(obj.get("uid") or "")
+        if handover and uid != handover:
+            raise SyncError(
+                f"{path}: uid {uid} does not match the handover uid {handover} of registration \"{name}\""
+            )
+        expected = f'registration "{name}"' if name else ""
+        other = module_sync.other_registration_owner(workspace, uid, registration)
+        if other:
+            raise SyncError(f'uid {uid} is owned by registration "{other}"')
+        if handover and uid == handover:
+            owner = owners.get(uid)
+            if owner and owner not in ("the central catalog", expected):
+                if owner.startswith('registration "'):
+                    raise SyncError(f"uid {uid} is owned by {owner}")
+                raise SyncError(f"{path}: uid {uid} is already owned by {owner}")
+            continue
         if uid in owners:
             owner = owners[uid]
+            if expected and owner == expected:
+                continue
             if owner == "the central catalog":
                 raise SyncError(f"{path}: uid {uid} is already owned by the central catalog")
             if owner.startswith('registration "'):
@@ -1779,11 +1828,17 @@ def run_workspace_validation(workspace: Path) -> tuple[int, str, list[str]]:
 
 
 def workspace_uids(workspace: Path) -> set[str]:
-    """UIDs declared by YAML objects in the workspace, used to see which uid a delete released."""
+    """UIDs of objects the workspace currently loads, used to see which uid a delete made unavailable.
+
+    A kept central file that a module cache or removal marker has superseded is not loaded,
+    so a handover delete still counts that uid as unavailable even though the central file stays.
+    """
     found: set[str] = set()
-    for path in workspace.rglob("*.yaml"):
-        if ".git" in path.parts or "__pycache__" in path.parts:
-            continue
+    files = [
+        path for path in workspace.rglob("*.yaml")
+        if ".git" not in path.parts and "__pycache__" not in path.parts
+    ]
+    for path in module_sync.filter_loaded_workspace_files(files, workspace):
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError):
@@ -1801,17 +1856,72 @@ def record_validation_baseline(workspace: Path, payload: Mapping[str, Any], base
     code, _log, failures = run_workspace_validation(workspace)
     if code != 0 and not failures:
         raise SyncError("validate.py failed before receive and did not report validation failures")
-    recorded = {"repository": repository, "failures": failures, "uids": sorted(workspace_uids(workspace))}
+    recorded: dict[str, Any] = {
+        "repository": repository,
+        "failures": failures,
+        "uids": sorted(workspace_uids(workspace)),
+    }
+    module_path = payload.get("modulePath")
+    if isinstance(module_path, str) and module_path:
+        try:
+            registration = find_registration(workspace, repository, module_path)
+        except SyncError:
+            registration = {}
+        handover = module_sync.handover_uid(registration)
+        if handover:
+            recorded["handoverUid"] = handover
+            recorded["handoverRegistration"] = str(registration.get("uid") or "")
+            recorded["modulePath"] = module_path
+            recorded["handoverAlreadyCached"] = bool(
+                module_sync.cached_module_uid(workspace, registration)
+                or module_sync.removed_module_uid(workspace, registration)
+            )
     baseline.write_text(json.dumps(recorded, indent=2) + "\n", encoding="utf-8")
     return recorded
+
+
+def first_handover_pin_failure(line: str, uid: str) -> bool:
+    """True for a serviceUses version-pin failure that names this handover uid as a whole token.
+
+    Setup-pin failures are not included: the same text appears when history was dropped and when
+    the module copy removed the setup, so those failures still block publish.
+    """
+    return "serviceUses pins version " in line and failure_mentions_uid(line, uid)
+
+
+def first_handover_sync(workspace: Path, result: Mapping[str, Any], baseline: Mapping[str, Any]) -> str | None:
+    """Handover uid when this result is the first accepted sync of that same registration."""
+    handover = str(baseline.get("handoverUid") or "")
+    module_path = str(baseline.get("modulePath") or "")
+    registration_uid = str(baseline.get("handoverRegistration") or "")
+    if not handover or not module_path or baseline.get("handoverAlreadyCached"):
+        return None
+    if str(result.get("repository") or "") != str(baseline.get("repository") or ""):
+        return None
+    if str(result.get("registration") or "") != registration_uid:
+        return None
+    try:
+        registration = find_registration(workspace, str(result.get("repository") or ""), module_path)
+    except SyncError:
+        return None
+    if str(registration.get("uid") or "") != registration_uid:
+        return None
+    if module_sync.handover_uid(registration) != handover:
+        return None
+    if module_sync.cached_module_uid(workspace, registration) != handover:
+        return None
+    return handover
 
 
 def gate_after_receive(workspace: Path, result: Mapping[str, Any], baseline_path: Path,
                        validate_log: Path | None = None) -> list[str]:
     """Allow publish when this payload adds no new validation failures.
 
-    Pre-existing failures never block. A delete may add dangling references to a uid it released;
-    those are what the sync pull request is meant to report. Any other new failure blocks publish.
+    Pre-existing failures never block. A delete may add dangling references to a uid it released
+    or, after handover, made unavailable; those are what the sync pull request is meant to report.
+    The first sync after handover may add serviceUses version-pin failures when the module copy
+    drops recorded history; that sync is accepted, and the pull request reports those failures.
+    Setup-pin, type, ownership, and any other new failure still block publish.
     """
     if result.get("status") != "accepted":
         raise SyncError("only an accepted sync is gated")
@@ -1832,6 +1942,10 @@ def gate_after_receive(workspace: Path, result: Mapping[str, Any], baseline_path
     if result.get("action") == "delete":
         released = before_uids - workspace_uids(workspace)
         introduced = [line for line in introduced if not any(failure_mentions_uid(line, uid) for uid in released)]
+    elif result.get("action") == "upsert":
+        handover = first_handover_sync(workspace, result, baseline)
+        if handover:
+            introduced = [line for line in introduced if not first_handover_pin_failure(line, handover)]
     if introduced:
         raise SyncError("this sync introduces validation failures:\n" + "\n".join(f"- {line}" for line in introduced))
     return after_failures

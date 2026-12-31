@@ -10,7 +10,9 @@
 - Module sync packs only `<module>/.draft/definition.yaml` or `<path>/.draft/reference-architecture.yaml`, stores it in its own cache folder, and keeps `deploymentPattern`, setups, requirement satisfactions, `definitionVersion`, changelog, and `lifecycleStatus` as written.
 - The sync payload gains optional `modulePath`. The sender workflow plans product and module payloads on push, `workflow_dispatch`, and a 15-minute schedule.
 - `team_ci.py orphans` warns about a module cache folder that no registration matches. Orphaned folders are not loaded.
-- Optional `handover.uids` on a module registration records the shape a later handover uses. An empty list is a validation error.
+- Optional `handover.uids` on a module registration records that the registration now owns one centrally written uid. An empty list is a validation error.
+- Handover of a centrally written service definition or reference architecture to its module registration. The uid, version history, and consumers stay the same. The first sync stores the module copy, which then takes precedence; the central file stays in place.
+- `team_ci.py handover-drift` warns when a change edits or deletes the kept central file of a handed-over uid so that it differs from the synced copy.
 
 ### Changed
 
@@ -18,6 +20,10 @@
 - Receive replaces the repository cache with the cache on an open `draft-sync/<owner>__<name>` pull request before applying a payload, so a later module sync keeps an earlier unmerged module, a module delete stays deleted, and a dropped product catalog file stays dropped. A closed leftover sync branch is not loaded. When a delete makes the working tree match the default branch, publish force-pushes the default branch onto that open sync branch. GitHub may close the pull request; the next receive then starts from `main`.
 - The sender sends each planned payload and waits for its result before sending the next. An oversized module fails that module only.
 - A root product payload for a repository that has only module registrations is refused with `no product registration for <owner>/<name>`.
+- After a handover sync, validation, the browser, diagrams, and `draft impact` load the module copy. The kept central file is not loaded as a second object.
+- An explicit module delete after handover keeps ownership. The uid stays unavailable and the central file does not become effective again.
+- Receive checks handover ownership against the cache from an open sync pull request, the same way module uid ownership does.
+- A uid may be handed over to only one registration. Receive refuses a second registration that lists or syncs that uid.
 
 ### Fixed
 
@@ -25,10 +31,13 @@
 - Deleting the last unmerged module or product cache updates the open sync branch, and a later sibling sync does not restore a module the open pull request already deleted.
 - The receiver publishes when a payload adds no new validation failures. It compares failures on the default branch with the open sync pull request cache overlaid against failures after receive, including multiline `validate.py` errors. Pre-existing failures do not block. A delete may add dangling references to the released uid; the sync pull request reports those. Publish commits only that repository's cache folder and the regenerated indexes, and fails if any other path changed.
 - `team_ci.py preview` can pack a module registration with `--module-path`.
+- Removing a handover record after a sync leaves the kept central file valid. The last synced copy stays effective.
+- `team_ci.py handover-drift --base` reports DRIFT only when the change under review edits or deletes the kept central file. The drafting-table validation workflow fetches the history that comparison needs.
+- The receiver publishes an accepted handover delete even though the kept central file still names the uid, and publishes the first handover sync when dropped history introduces `serviceUses pins version` failures for that uid. Setup-pin, type, and other new failures still block publish. The sync pull request reports the allowed failures.
 
 ### Migration Notes
 
-- No catalog change is required. Existing product registrations need no change. To sync a module, a Draft Admin writes a module registration, the module keeps its manifest in its own `.draft` folder, and the repository installs the updated sync workflow.
+- No catalog change is required. Existing product registrations need no change. To sync a module, a Draft Admin writes a module registration, the module keeps its manifest in its own `.draft` folder, and the repository installs the updated sync workflow. To hand a centrally written definition to its module, record `handover.uids` on that registration, copy the definition's version history into the module manifest, and leave the central file in place.
 
 ## 1.30.0 - 2026-12-31
 

@@ -4338,9 +4338,12 @@ def write_layout(workspace: Path, model: Model, source: dict[str, list[dict[str,
     for root in workspace_yaml_roots(workspace):
         files = discover_yaml_files(root)
         cache = workspace / ".draft" / "external_sdps"
-        if cache.exists() and root.resolve() == cache.resolve():
+        catalog = workspace / "catalog"
+        if (cache.exists() and root.resolve() == cache.resolve()) or (
+            catalog.exists() and root.resolve() == catalog.resolve()
+        ):
             import module_sync
-            files = module_sync.filter_loaded_cache_files(files, workspace)
+            files = module_sync.filter_loaded_workspace_files(files, workspace)
         for path in files:
             try:
                 docs = _yaml_docs(path)
