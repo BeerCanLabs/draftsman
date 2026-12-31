@@ -81,10 +81,10 @@ CHANGELOG_KEYS = {
     "requirementImplementations",
     "deploymentPattern",
 }
-EXEMPTED_REQUIREMENTS = {
-    ("01KQQ4Q027-K5DR", "runtime-substrate"),
-    ("01KQQ4Q027-7JN2", "C1.data-classification"),
-    ("01KQQ4Q027-69VY", "PR.DS.data-classification"),
+EXEMPTED_REQUIREMENT_IDS = {
+    "runtime-substrate",
+    "C1.data-classification",
+    "PR.DS.data-classification",
 }
 AVAILABILITY_IDS = {"availability", "ha-replication-mechanism", "resilience-model"}
 FAILURE_DOMAIN_IDS = {"failure-domain"}
@@ -179,7 +179,9 @@ def current_setups(obj: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def requirement_exempted(obj: dict[str, Any], group_id: str, requirement_id: str) -> bool:
-    return carries_deployment_pattern(obj) and (str(group_id), str(requirement_id)) in EXEMPTED_REQUIREMENTS
+    # D4 exempts the requirement itself, including when a child group inherits it.
+    del group_id
+    return carries_deployment_pattern(obj) and str(requirement_id) in EXEMPTED_REQUIREMENT_IDS
 
 
 def group_label(group: dict[str, Any]) -> str:
@@ -852,7 +854,11 @@ def validate_requirement_entry(
         if reason == "unknown-requirement":
             failures.append(f"{path}: ERROR {prefix}: unknown requirement {requirement_id} in {group_id}")
             return
-        if not applicable:
+        if requirement_exempted(obj, group_id, requirement_id):
+            failures.append(
+                f"{path}: ERROR requirement {requirement_id} is not applicable to a definition carrying deploymentPattern"
+            )
+        elif not applicable:
             failures.append(
                 f"{path}: ERROR {prefix}: requirement {requirement_id} in {group_id} is not applicable"
             )
@@ -1451,15 +1457,20 @@ def validate_definition_fields(
     )
     if carries_deployment_pattern(obj):
         validate_deployment_pattern(obj, path, catalog, setup_ids, failures)
-        for entry in obj.get("requirementImplementations") or []:
+        recorded_entries = list(obj.get("requirementImplementations") or [])
+        for setup in current_setups(obj):
+            recorded_entries.extend(setup.get("requirementImplementations") or [])
+        for entry in recorded_entries:
             if not isinstance(entry, dict):
                 continue
             group_id = str(entry.get("requirementGroup") or "")
             requirement_id = str(entry.get("requirementId") or "")
             if requirement_exempted(obj, group_id, requirement_id):
-                failures.append(
+                message = (
                     f"{path}: ERROR requirement {requirement_id} is not applicable to a definition carrying deploymentPattern"
                 )
+                if message not in failures:
+                    failures.append(message)
 
 
 def _member_label(member: dict[str, Any], obj: dict[str, Any], catalog: dict[str, dict[str, Any]]) -> str:
@@ -1637,6 +1648,19 @@ def pattern_errors_for_setup(failures: list[str], setup_id: str) -> bool:
     return any(setup_id in item and "patternVariants" in item or f"setup {setup_id}" in item for item in failures)
 
 
+def collect_pattern_failures(obj: dict[str, Any], catalog: dict[str, dict[str, Any]]) -> list[str]:
+    failures: list[str] = []
+    if not carries_deployment_pattern(obj):
+        return failures
+    setup_ids = {str(setup.get("id")) for setup in current_setups(obj) if non_empty(setup.get("id"))}
+    validate_deployment_pattern(obj, Path("."), catalog, setup_ids, failures)
+    return failures
+
+
+def base_pattern_invalid(failures: list[str]) -> bool:
+    return any("deploymentPattern" in item and ".patternVariants" not in item for item in failures)
+
+
 def build_definition_page(
     obj: dict[str, Any],
     catalog: dict[str, dict[str, Any]],
@@ -1656,8 +1680,9 @@ def build_definition_page(
         recorded = [row for row in rows if row.get("status") in SETUP_STATUSES]
         if not recorded:
             return None
-    failures = failures or []
-    base_invalid = any("deploymentPattern" in item and "patternVariants" not in item for item in failures)
+    failures = list(failures or [])
+    failures.extend(collect_pattern_failures(obj, catalog))
+    base_invalid = base_pattern_invalid(failures)
     definition_rows = definition_satisfactions(obj, catalog, groups, active_group_ids, require_disposition)
     visible_definition_rows = [
         row for row in definition_rows if row.get("status") in SETUP_STATUSES

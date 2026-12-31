@@ -116,6 +116,18 @@ class PatternAndSetupsTests(unittest.TestCase):
         result = run_validate(self.workspace)
         self.assertIn("ERROR definition has both setups and deploymentConfigurations", result.stdout)
 
+    def test_data_store_pattern_definition_is_exempt_from_runtime_substrate(self) -> None:
+        result = run_validate(FIXTURE)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("DRAFT DataStoreService / runtime-substrate", result.stdout)
+
+        data = self.load_postgres()
+        data["catalogStatus"] = "complete"
+        data["owner"] = {"team": "platform-engineering"}
+        self.write_postgres(data)
+        complete = run_validate(self.workspace)
+        self.assertNotIn("runtime-substrate", complete.stdout)
+
     def test_exempted_requirement_on_pattern_definition_fails(self) -> None:
         data = self.load_postgres()
         data["requirementImplementations"].append(
@@ -132,6 +144,23 @@ class PatternAndSetupsTests(unittest.TestCase):
         self.assertIn(
             "ERROR requirement runtime-substrate is not applicable to a definition carrying deploymentPattern",
             result.stdout,
+        )
+
+        data = yaml.safe_load(POSTGRES.read_text(encoding="utf-8"))
+        data["requirementImplementations"].append(
+            {
+                "requirementGroup": "01KQQ4Q027-VBF0",
+                "requirementId": "runtime-substrate",
+                "status": "satisfied",
+                "mechanism": "field",
+                "key": "host",
+            }
+        )
+        self.write_postgres(data)
+        inherited = run_validate(self.workspace)
+        self.assertIn(
+            "ERROR requirement runtime-substrate is not applicable to a definition carrying deploymentPattern",
+            inherited.stdout,
         )
 
     def test_pattern_member_must_be_internal_component(self) -> None:
@@ -266,6 +295,68 @@ class PatternAndSetupsTests(unittest.TestCase):
         multi = next(item for item in postgres["definitionPage"]["setups"] if item["id"] == "multi-az")
         self.assertIn("No zone", multi["diagramHtml"])
         self.assertIn("PostgreSQL engine: database engine", multi["diagramHtml"])
+
+    def test_invalid_base_pattern_is_not_drawn(self) -> None:
+        data = self.load_postgres()
+        data["deploymentPattern"]["serviceGroups"][0]["members"][0]["networkZone"] = "missing-zone"
+        self.write_postgres(data)
+        result = run_validate(self.workspace)
+        self.assertNotEqual(result.returncode, 0)
+
+        out = Path(self._tmp.name) / "site"
+        subprocess.run(
+            [
+                sys.executable,
+                str(BROWSER),
+                "--workspace",
+                str(self.workspace),
+                "--output",
+                str(out / "index.html"),
+                "--skip-validation",
+                "--skip-user-manual",
+                "--refresh-shell",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        payload = (out / "assets" / "browser-data.js").read_text(encoding="utf-8")
+        browser = json.loads(payload[payload.index("{") : payload.rindex("}") + 1])
+        postgres = next(item for item in browser["objects"] if item["uid"] == "01JEXAMP00-PG01")
+        page = postgres["definitionPage"]
+        self.assertIn("Deployment pattern cannot be drawn: see validation errors", page["basePatternHtml"])
+        self.assertNotIn("Host kind: container", page["basePatternHtml"])
+        for setup in page["setups"]:
+            self.assertIn(
+                f"Pattern for {setup['name']} cannot be drawn: see validation errors",
+                setup["diagramHtml"],
+            )
+            self.assertIn("Requirements satisfied", "Requirements satisfied")
+            self.assertTrue(setup["tableHtml"])
+
+        diagram = Path(self._tmp.name) / "invalid.html"
+        rendered = subprocess.run(
+            [
+                sys.executable,
+                str(DIAGRAM),
+                "--workspace",
+                str(self.workspace),
+                "--definition",
+                "PostgreSQL Database",
+                "--output",
+                str(diagram),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        self.assertEqual(rendered.returncode, 0, rendered.stderr)
+        text = diagram.read_text(encoding="utf-8")
+        self.assertIn("Deployment pattern cannot be drawn: see validation errors", text)
+        self.assertIn("Pattern for Single-zone cannot be drawn: see validation errors", text)
+        self.assertIn("Pattern for Multi-AZ cannot be drawn: see validation errors", text)
+        self.assertNotIn("Host kind: container", text)
 
     def test_generate_diagram_writes_base_and_setup_diagrams(self) -> None:
         output = Path(self._tmp.name) / "postgres.html"
