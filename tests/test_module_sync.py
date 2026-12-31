@@ -751,6 +751,12 @@ class ModuleSyncTests(unittest.TestCase):
         subprocess.run(["git", "checkout", "-q", "main"], check=True, cwd=workspace)
         subprocess.run(["git", "reset", "--hard", "HEAD"], check=True, cwd=workspace)
 
+    def _receiver_validate(self, workspace: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(VALIDATE), "--workspace", str(workspace)],
+            capture_output=True, text=True, cwd=str(workspace),
+        )
+
     def _branch_files(self, workspace: Path, branch: str) -> str:
         return subprocess.run(
             ["git", "ls-tree", "-r", "--name-only", f"origin/{branch}"],
@@ -770,6 +776,35 @@ class ModuleSyncTests(unittest.TestCase):
         (self.repo / "modules/postgres/.draft/definition.yaml").unlink()
         deleted = self.receive(self.pack_module("modules/postgres/.draft", action="delete"))
         self.assertEqual(deleted.status, "accepted", deleted.message)
+        validated = self._receiver_validate(self.table)
+        self.assertNotEqual(validated.returncode, 0, validated.stdout)
+        self.assertIn(POSTGRES_UID, validated.stdout + validated.stderr)
+        outcome = sdp_sync.publish(deleted.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)
+        self.assertEqual(outcome["status"], "published", outcome)
+        self.assertNotIn("modules__postgres/definition.yaml", self._branch_files(self.table, branch))
+        status = subprocess.run(
+            ["git", "status", "--porcelain=v1"],
+            check=True, cwd=self.table, capture_output=True, text=True,
+        ).stdout
+        self.assertNotIn("AD ", status)
+
+    def test_receiver_publishes_a_consumed_definition_delete_after_validate_fails(self) -> None:
+        branch = "draft-sync/example__infra-modules"
+        self._publish_workspace(self.table, branch)
+        first = self.receive(self.pack_module("modules/postgres/.draft"))
+        self.assertEqual(first.status, "accepted", first.message)
+        self.assertEqual(self._receiver_validate(self.table).returncode, 0)
+        self.assertEqual(
+            sdp_sync.publish(first.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
+            "published",
+        )
+        self._checkout_main(self.table)
+        (self.repo / "modules/postgres/.draft/definition.yaml").unlink()
+        deleted = self.receive(self.pack_module("modules/postgres/.draft", action="delete"))
+        self.assertEqual(deleted.status, "accepted", deleted.message)
+        validated = self._receiver_validate(self.table)
+        self.assertNotEqual(validated.returncode, 0, "consumers still reference the released uid")
+        self.assertIn("01JEXAMP00-PG01", validated.stdout + validated.stderr)
         outcome = sdp_sync.publish(deleted.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)
         self.assertEqual(outcome["status"], "published", outcome)
         self.assertNotIn("modules__postgres/definition.yaml", self._branch_files(self.table, branch))
@@ -791,6 +826,7 @@ class ModuleSyncTests(unittest.TestCase):
         (product / ".draft" / "sdp.yaml").unlink()
         deleted = identity.receive(central, sdp_sync.pack(product, "example-org/absence-service", COMMIT, "refs/heads/main", correlation_id="run-2"))
         self.assertEqual(deleted.status, "accepted", deleted.message)
+        self._receiver_validate(central)
         outcome = sdp_sync.publish(deleted.as_json(), "main", sdp_sync.subprocess_runner(central), workspace=central)
         self.assertEqual(outcome["status"], "published", outcome)
         self.assertNotIn(".draft/external_sdps/example-org__absence-service/sdp.yaml", self._branch_files(central, branch))

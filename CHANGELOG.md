@@ -15,7 +15,7 @@
 ### Changed
 
 - A product upsert or delete replaces or removes only that product's `sdp.yaml` and `catalog/` files. Module cache folders in the same repository stay.
-- Receive replaces the repository cache with the cache on an open `draft-sync/<owner>__<name>` pull request before applying a payload, so a later module sync keeps an earlier unmerged module, a module delete stays deleted, and a dropped product catalog file stays dropped. A closed leftover sync branch is not loaded. When a delete makes the working tree match the default branch, publish force-pushes the default branch onto that open sync branch.
+- Receive replaces the repository cache with the cache on an open `draft-sync/<owner>__<name>` pull request before applying a payload, so a later module sync keeps an earlier unmerged module, a module delete stays deleted, and a dropped product catalog file stays dropped. A closed leftover sync branch is not loaded. When a delete makes the working tree match the default branch, publish force-pushes the default branch onto that open sync branch. GitHub may close the pull request; the next receive then starts from `main`.
 - The sender sends each planned payload and waits for its result before sending the next. An oversized module fails that module only.
 - A root product payload for a repository that has only module registrations is refused with `no product registration for <owner>/<name>`.
 
@@ -23,6 +23,7 @@
 
 - A synced definition is treated as a service definition because it declares `serviceRole: definition`. Its cache folder is not a service definitions folder.
 - Deleting the last unmerged module or product cache updates the open sync branch, and a later sibling sync does not restore a module the open pull request already deleted.
+- The receiver publishes an accepted delete even when consumers still reference the released uid. The sync pull request opens, and `validate.py` on that pull request reports the dangling references. Upserts stay gated on validation.
 - `team_ci.py preview` can pack a module registration with `--module-path`.
 
 ### Migration Notes

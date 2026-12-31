@@ -292,6 +292,8 @@ class TemplateTests(unittest.TestCase):
         (validate,) = [s for s in steps if s.get("name") == "Validate Workspace Architecture"]
         self.assertEqual(validate["shell"], "bash", "an explicit shell: bash adds pipefail (the default is bash -e), so tee keeps the failure")
         self.assertIn('tee "$RUNNER_TEMP/validate.log"', validate["run"])
+        self.assertIn('data.get("action")=="delete"', validate["run"])
+        self.assertIn("Accepted delete: publishing", validate["run"])
 
     def test_the_sender_waits_for_its_correlation_id_with_the_dispatch_token(self) -> None:
         steps = self.steps("product-repo-sync.yml.tmpl")

@@ -105,7 +105,22 @@ jobs:
       - name: Validate Workspace Architecture
         shell: bash
         run: |
+          # Upserts stay gated on validation. An accepted delete still publishes when
+          # consumers reference the released uid; the sync pull request then shows those
+          # dangling references for a person to resolve before merge.
+          set +e
           python3 .draft/framework/tools/validate.py --workspace . 2>&1 | tee "$RUNNER_TEMP/validate.log"
+          validate_status=${PIPESTATUS[0]}
+          set -e
+          if [ "$validate_status" -eq 0 ]; then
+            exit 0
+          fi
+          result="$RUNNER_TEMP/sdp-sync-result.json"
+          if [ -f "$result" ] && python3 -c 'import json,sys; data=json.load(open(sys.argv[1], encoding="utf-8")); raise SystemExit(0 if data.get("status")=="accepted" and data.get("action")=="delete" else 1)' "$result"; then
+            echo "Accepted delete: publishing so the sync pull request can report dangling references."
+            exit 0
+          fi
+          exit "$validate_status"
 
       - name: Regenerate Machine Indexes & AI Map
         run: |

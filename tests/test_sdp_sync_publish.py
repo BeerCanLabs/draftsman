@@ -266,7 +266,8 @@ class PublishTests(unittest.TestCase):
         run = FakeRunner(status("?? .draft/framework/tools/__pycache__/sdp_sync.cpython-311.pyc"))
         outcome = sdp_sync.publish(RESULT, "main", run)
         self.assertEqual(outcome["status"], "unchanged")
-        self.assertEqual([c[:2] for c in run.calls], [["git", "status"]])
+        self.assertEqual(run.calls[0][:2], ["git", "status"])
+        self.assertEqual(run.commands("git push"), [])
 
 
 class AutoMergeTests(unittest.TestCase):

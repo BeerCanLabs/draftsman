@@ -1045,6 +1045,46 @@ def overlay_open_sync_cache(workspace: Path, repository: str, run: Runner | None
                     f"cannot load {path} from the open sync branch"
                     + (f": {detail[-1]}" if detail else "")
                 )
+    # Leave the index matching the default-branch checkout. The working tree keeps
+    # the open pull request's cache, so later steps do not see staged AD entries.
+    run(["git", "reset", "-q", "HEAD", "--", cache, legacy])
+
+
+def _publish_base_onto_open_sync(result: Mapping[str, Any], base: str, run: Runner, branch: str,
+                                outcome: dict[str, Any]) -> dict[str, Any]:
+    """Force-push the default branch onto an open sync branch when receive left the tree matching base.
+
+    GitHub may close that pull request when its head matches the base. The next receive then starts from main.
+    """
+    listed = json.loads(_ok(run, ["gh", "pr", "list", "--head", branch, "--base", base, "--state", "open",
+                                  "--json", "number,url", "--limit", "1"], "gh pr list") or "[]")
+    if not listed:
+        return outcome
+    fetched = run(["git", "fetch", "origin", branch])
+    if fetched.returncode != 0:
+        return outcome
+    differs = run(["git", "diff", "--quiet", base, f"origin/{branch}"])
+    if differs.returncode == 0:
+        return outcome
+    _ok(run, ["git", "reset", "--hard", base], "git reset")
+    _ok(run, ["git", "checkout", "-B", branch], "git checkout")
+    outcome.update(status="published", changed=[], confined=True)
+    title = f"DRAFT sync: {result.get('repository')} at {str(result.get('commit') or '')[:12]}"
+    ours = _commit_sha(_ok(run, ["git", "rev-parse", "HEAD"], "git rev-parse"), "the default-branch commit")
+    _push_sync_branch(run, branch)
+    number, url = int(listed[0]["number"]), str(listed[0]["url"])
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as handle:
+        handle.write(_pr_body(result, [], True))
+        body_file = handle.name
+    try:
+        _ok(run, ["gh", "pr", "edit", str(number), "--title", title, "--body-file", body_file], "gh pr edit")
+    finally:
+        Path(body_file).unlink(missing_ok=True)
+    outcome["pullRequest"] = {"number": number, "url": url}
+    outcome["pullRequestAction"] = "updated"
+    outcome["head"] = ours
+    outcome["autoMerge"] = "off"
+    return outcome
 
 
 def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool = False,
@@ -1064,7 +1104,9 @@ def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool 
                                "pullRequest": None, "autoMerge": "off"}
     paths = changed_paths(run)
     if not paths:
-        return outcome
+        # Overlay unstages, so a delete that restores the default-branch tree can
+        # leave a clean status while the open sync branch still has the deleted files.
+        return _publish_base_onto_open_sync(result, base, run, branch, outcome)
     confined = is_confined(paths, product, repository)
     outcome.update(changed=paths, confined=confined, status="published")
     title = f"DRAFT sync: {repository} at {commit[:12]}"
@@ -1079,8 +1121,8 @@ def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool 
             raise SyncError(f"git commit failed (exit {committed.returncode}){': ' + lines[-1] if lines else ''}")
         # Receive overlaid the open sync cache, then a delete made the working tree match the
         # default branch again. The open sync branch still has the deleted files. Force-push the
-        # default branch onto that sync branch so the open pull request no longer carries them.
-        # The pull request stays open; closing it is left to a person or the merge workflow.
+        # default branch onto that sync branch so the deleted files are gone. GitHub may close
+        # the pull request when its head matches the base; the next receive then starts from main.
         listed = json.loads(_ok(run, ["gh", "pr", "list", "--head", branch, "--base", base, "--state", "open",
                                       "--json", "number,url", "--limit", "1"], "gh pr list") or "[]")
         if not listed:
