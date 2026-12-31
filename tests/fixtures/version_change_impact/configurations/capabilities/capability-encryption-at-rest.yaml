@@ -1,0 +1,9 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-CA03
+type: capability
+name: Encryption at rest
+description: Stored data is encrypted at rest.
+catalogStatus: complete
+definitionOwner:
+  team: framework
+implementations: []

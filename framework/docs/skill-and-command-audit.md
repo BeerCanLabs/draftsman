@@ -23,6 +23,7 @@ The Draftsman works **discovery first, interview second**: it proposes from what
 | `/draft review` | `draftsman-review` | Keep | Reviews pull requests and audits content; no promise beyond the skill. |
 | `/draft update` | `draftsman-update` | Keep | Framework upgrades for Draft Admins. |
 | `/draft migrate` | `migrate.md` (direct) | Keep | Runs `migrate_relationships.py`. |
+| `/draft impact` | `impact.md` (direct) | Added | Lists consuming products, owners, pins, and relied-on requirements. DRAFT sends no notices. |
 | `/draft validate` | `validate.md` (direct) | Keep, scoped | Valid in the drafting table only; a product repository has no `.draft/framework/`, so the docs now send product teams to `team_ci.py preview`. |
 | `/draft init` | nothing | Removed from the docs | It was documented in the README, `engineering-onboarding.md` §4 and the onboarding reference, but no verb, action file or tool existed. Its steps are now `/draft register` (drafting table) and `/draft guide` (product repository). |
 | `draftsman-bootstrap` | `bootstrap_preflight.py`, `bootstrap_table.py` | Added (#516) | Drafting table setup: preflight first, then the bootstrap with each consent screen explained. |

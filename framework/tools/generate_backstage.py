@@ -110,6 +110,7 @@ def load_catalog(workspace_root: Path) -> dict[str, dict[str, Any]]:
                 with path.open("r", encoding="utf-8") as handle:
                     data = yaml.safe_load(handle) or {}
                 if isinstance(data, dict) and data.get("uid") and data.get("type"):
+                    data["_source"] = str(path)
                     catalog[str(data["uid"])] = data
             except Exception:
                 pass

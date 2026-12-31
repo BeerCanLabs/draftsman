@@ -40,3 +40,6 @@ htmlcov/
 
 # Local Claude Code worktrees (never committed)
 .claude/worktrees/
+
+# Intent maps are planning artifacts and must not ship
+.intent-maps/

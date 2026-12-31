@@ -1,0 +1,9 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-TC02
+type: technology_component
+name: PostgreSQL backup agent
+vendor: Example Vendor
+productName: PostgreSQL Backup Agent
+productVersion: "16"
+classification: agent
+catalogStatus: complete

@@ -463,7 +463,7 @@ GitHub Actions workflows typically regenerate derived docs on pushes that change
 The left nav has three entries, the same on every page:
 
 - **Home**: one tile per Business Pillar (with its pattern count) and the Critical, Warning and Info banners. Each banner opens the list of objects behind its count (`#view=alerts&type=critical`, `warning` or `info`).
-- **Technology Standards**: one tile per distinct capability domain label. A tile opens its capabilities and mapped Technology Components grouped by lifecycle, with the capability owner for change requests.
+- **Technology Standards**: one tile per distinct capability domain label. A tile opens its capabilities and mapped implementations, including service definitions for each technology release, with Kind and lifecycle status. The capability owner is the contact for change requests.
 - **User Manual**: this page, inside the same shell.
 
 Everything else (the full object list, Topology, Diagrams, Object Types, Onboarding, Requirement Groups, Vocabulary Lists, Business Taxonomy, Deployment Targets, Teams and the Vocabulary guide) is one ⌘K (Ctrl+K) search away and keeps its `index.html#view=…` link. Older links such as `#view=executive`, `#view=acceptable-use` and `#view=technologies` open the matching new page. An existing site picks up this layout with one `--refresh-shell` run.

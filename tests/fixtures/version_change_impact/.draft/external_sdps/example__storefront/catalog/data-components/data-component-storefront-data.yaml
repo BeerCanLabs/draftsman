@@ -1,0 +1,12 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-DC03
+type: data_component
+name: Storefront data
+repoUrl: https://example.invalid/storefront-data
+owner:
+  team: web-team
+runsOn: 01JEXAMP00-PG01
+targetEngine: postgresql
+dataClassification: internal
+containsPII: false
+catalogStatus: incomplete

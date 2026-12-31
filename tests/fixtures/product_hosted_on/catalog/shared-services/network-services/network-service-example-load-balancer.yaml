@@ -1,0 +1,15 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-NS01
+type: network_service
+name: Example Load Balancer
+deliveryModel: self-managed
+serviceRole: definition
+catalogStatus: incomplete
+lifecycleStatus: candidate
+host: 01JEXAMP00-HS01
+primaryTechnologyComponent: 01JEXAMP00-TC01
+definitionVersion: 1.0.0
+setups:
+  - id: standard
+    name: standard
+    description: One load balancer setup

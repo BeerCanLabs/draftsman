@@ -1,0 +1,8 @@
+workspace:
+  name: product-hosted-on
+  displayName: Product hosted-on fixture
+  companyName: Example Draft
+requirements:
+  activeRequirementGroups:
+    - 01JEXAMP00-RG01
+  requireActiveRequirementGroupDisposition: true

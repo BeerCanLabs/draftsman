@@ -1,0 +1,22 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-PG05
+type: data_store_service
+name: PostgreSQL requirements only
+deliveryModel: self-managed
+serviceRole: definition
+catalogStatus: incomplete
+lifecycleStatus: candidate
+productName: PostgreSQL
+productVersion: "16"
+primaryTechnologyComponent: 01JEXAMP00-TC01
+host: 01JEXAMP00-HS01
+requirementImplementations:
+  - requirementGroup: 01JEXAMP00-RG01
+    requirementId: encryption-at-rest
+    status: satisfied
+    mechanism: decisionRecord
+    key: encryption.atRest
+    notes: Storage volumes and backups are encrypted with managed keys
+decisionRecords:
+  - ref: 01JEXAMP00-DR01
+    key: encryption.atRest

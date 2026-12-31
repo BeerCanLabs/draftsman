@@ -1,3 +1,58 @@
+## Unreleased
+
+### Compatibility Impact
+
+- Backward compatible. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. Service definitions may omit `lifecycleStatus`. A v1.29.0 product file without `serviceUses` validates unchanged. Optional `serviceUses` is checked only when present. No forced migration.
+- D51 now treats unmarked objects in the default `shared-services` folder as definitions. Adopters may see new `relationship-definition-endpoint` findings; run `validate.py` and refresh the baseline or mark `serviceRole`.
+
+### Added
+
+- Optional `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` on runtime, data store, network, and host definitions.
+- Optional `serviceUses` on a software deployment pattern pins a consumed definition's version and setup. The product page shows hosted-on links, the pinned setup pattern, requirement marks, and a Services used table.
+- Setup `requirementImplementations` record the requirements each named setup satisfies, using the existing requirement evidence mechanisms.
+- The definition page shows the cloud-neutral pattern, Requirements satisfied tables, setup panels, version, and changelog. `generate_diagram.py --definition` writes the base pattern and one diagram per setup.
+- Technology identity rule: each technology release is its own service definition with its own `uid`, `productName`, `productVersion`, and `definitionVersion` history.
+- Technology Standards implementation rows show Kind and lifecycle status with its meaning. When a service definition's own status differs, the Status cell adds that definition status.
+- Validation warning when a product uses a definition whose own `lifecycleStatus` is `deprecated` or `retired`. The product still validates.
+- One `serviceUses` validator checks unknown keys, duplicate definitions, version and setup pins, and that the named definition is consumed through `substrate`, `runsOn`, `exposedThrough`, or an inherited reference-architecture edge.
+- Validation error when `definitionVersion` is not `MAJOR.MINOR.PATCH` with an optional leading `v`.
+- Capability implementations may reference a host service definition.
+- [Technology Identity](framework/docs/technology-identity.md) and authoring-skill guidance that technology releases are separate definitions.
+- `draft impact <uid>` lists each consuming product, its owner, consumption links, pinned version and setup, and the requirements it relies on that definition for. Dropped satisfactions are flagged `(dropped in <current version>)`. `--format json` prints the same consumers. The definition page shows the same table in Consuming products. Listing consuming products and version pinning are shipped; notifications remain future work.
+- Earlier changelog entries keep that version's setups and requirement satisfactions so a product pinned to the earlier version stays unchanged until it adopts. If those setups were not stored, the product sees the current ones with a note.
+
+### Changed
+
+- A definition that carries `deploymentPattern` is exempt only from `runtime-substrate` and the two data-classification requirements. Availability and failure domain stay required and may be satisfied by a setup.
+- Named setups replace `deploymentConfigurations` on definitions. Instances keep `deploymentConfigurations` unchanged.
+- `lifecycleStatus` is optional on host, runtime service, data store service, and network service definitions. A definition with no status of its own shows no Status line on its page header.
+- Technology Standards lists capability implementations in declared order.
+
+### Fixed
+
+- Definition pages and diagrams now have a place to show a service definition's cloud-neutral pattern, named setups, and the requirements each setup satisfies.
+- A data store definition that carries `deploymentPattern` is exempt from inherited `runtime-substrate`, and recording that requirement on the definition or a setup is a validation error.
+- An invalid base `deploymentPattern` is not drawn; the definition page and `generate_diagram.py --definition` show `Deployment pattern cannot be drawn: see validation errors`.
+- Structured `removesMembers` matches a member's effective role, including a role inherited from `internalComponents`. `patternVariants[].configuration` is rejected whenever it is present.
+- A variant error stays on that setup's panel and does not hide the base pattern. Definition pages are built only for definitions, including when instance role is inferred from location. A definition with neither `deploymentPattern` nor `setups` shows its Requirements satisfied table without an empty pattern diagram.
+- Whether an object is a definition is decided in one place: declared `serviceRole`, then workspace definition folders, then the default `shared-services` folder. `catalog/service-definitions` counts only when `paths.serviceDefinitionsFolder` names it. Folder matching uses paths relative to the workspace root.
+- Technology Standards now shows service-definition implementations with their own Kind and status meaning, so two releases of one technology are readable as separate acceptable-use rows.
+- The generated Technology Standards index keeps each capability's declared implementation order, so each technology release stays a separate definition in the order the capability lists them.
+- Product deployment diagrams link the whole `hosted on` line, draw the consuming component before the pinned pattern, and show that line on substrate and edge-device boxes. A pin with a version and no setup draws that stored version's pattern.
+- A placed product component whose `runsOn` names a definition other than the group substrate is drawn inside that definition's container, with the hosted-on link and pinned pattern. Standalone `diagrams/` pages link those lines to the catalog browser.
+- Catalog loaders record each object's source path, so a definition that omits `serviceRole` and lives in `catalog/shared-services/` is still treated as a definition by validation and by the deployment diagram.
+- Definition folder matching uses paths relative to the workspace root, so a parent directory named `shared-services` does not make instances look like definitions.
+- A product component drawn inside the definition named by its `runsOn` no longer emits a stale substrate conflict warning.
+- Standalone diagram HTML keeps catalog `index.html` hosted-on links unless the page itself is written under `diagrams/`.
+- Technology Standards labels `preferred` as in invest.
+- `draft impact` treats a deprecated `ai_gateway` as a definition only when `effective_service_role` resolves definition.
+- Impact relied-on rows keep each satisfying object, so two objects on the same product are not collapsed.
+- `/draft` routing lists `impact` as a direct action.
+
+### Migration Notes
+
+- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition and add `serviceUses` on a product to pin a consumed definition version and setup. When publishing a new definition version, copy the replaced version's setups and requirement satisfactions into its changelog entry if products may remain pinned to it, run `draft impact`, and notify consuming owners through the team's own channels. Existing definitions without those fields continue to validate. After refresh, run `validate.py --write-baseline` if existing relationships on unmarked objects in the default `shared-services` folder are reported as `relationship-definition-endpoint`; those existing uses stay baseline warnings.
+
 ## 1.29.0 - 2026-12-30
 
 ### Compatibility Impact

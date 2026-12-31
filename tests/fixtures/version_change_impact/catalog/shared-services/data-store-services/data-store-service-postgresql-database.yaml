@@ -1,0 +1,149 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-PG01
+type: data_store_service
+name: PostgreSQL Database
+deliveryModel: self-managed
+serviceRole: definition
+catalogStatus: incomplete
+lifecycleStatus: candidate
+productName: PostgreSQL
+productVersion: "16"
+primaryTechnologyComponent: 01JEXAMP00-TC01
+definitionVersion: 3.0.0
+changelog:
+  - version: 3.0.0
+    date: 2026-12-29
+    change: major
+    summary: Multi-AZ no longer satisfies availability-target (standby moved to the same zone)
+  - version: 2.3.0
+    date: 2026-12-15
+    change: minor
+    summary: Added the multi-az setup
+    requirementImplementations:
+      - requirementGroup: 01JEXAMP00-RG01
+        requirementId: encryption-at-rest
+        status: satisfied
+        mechanism: decisionRecord
+        key: encryption.atRest
+        notes: Storage volumes and backups are encrypted with managed keys
+    setups:
+      - id: single-zone
+        name: Single-zone
+        description: One database node in one zone
+      - id: multi-az
+        name: Multi-AZ
+        description: Standby in a second zone
+        addressesQualities:
+          - availability
+        requirementImplementations:
+          - requirementGroup: 01JEXAMP00-RG01
+            requirementId: availability-target
+            status: satisfied
+            mechanism: internalComponent
+            ref: 01JEXAMP00-TC01
+            notes: Synchronous standby in a second zone; designed for 99.95% availability
+    deploymentPattern:
+      hostKind: container
+      networkZones:
+        - id: data
+          name: Data tier
+          tier: data
+        - id: ops
+          name: Operations
+      serviceGroups:
+        - name: database
+          members:
+            - ref: 01JEXAMP00-TC01
+              networkZone: data
+        - name: backup
+          members:
+            - ref: 01JEXAMP00-TC02
+              networkZone: ops
+      externalInteractions:
+        - targetCapability: 01JEXAMP00-CA01
+          protocol: S3
+          purpose: backup storage
+          direction: outbound
+        - targetSystem: 01JEXAMP00-SY01
+          protocol: HTTPS
+          purpose: metrics and logs
+          direction: outbound
+      patternVariants:
+        - setup: multi-az
+          addsMembers:
+            - ref: 01JEXAMP00-TC01
+              role: standby
+              networkZone: data
+              serviceGroup: database
+  - version: 2.2.0
+    date: 2026-10-01
+    change: minor
+    summary: First versioned release
+deployablePackage:
+  registry: github
+  source: example/infra-modules
+  version: v2.3.0
+  modulePath: modules/postgres
+internalComponents:
+  - ref: 01JEXAMP00-TC01
+    role: database engine
+  - ref: 01JEXAMP00-TC02
+    role: backup agent
+decisionRecords:
+  - ref: 01JEXAMP00-DR01
+    key: encryption.atRest
+notes:
+  agentInteractionExceptions:
+    01JEXAMP00-TC02: The backup agent runs inside the database definition and writes to backup storage.
+requirementImplementations:
+  - requirementGroup: 01JEXAMP00-RG01
+    requirementId: encryption-at-rest
+    status: satisfied
+    mechanism: decisionRecord
+    key: encryption.atRest
+    notes: Storage volumes and backups are encrypted with managed keys
+setups:
+  - id: single-zone
+    name: Single-zone
+    description: One database node in one zone
+  - id: multi-az
+    name: Multi-AZ
+    description: Standby in the same zone
+    requirementImplementations:
+      - requirementGroup: 01JEXAMP00-RG01
+        requirementId: availability-target
+        status: not-compliant
+        notes: Standby now runs in the same zone
+deploymentPattern:
+  hostKind: container
+  networkZones:
+    - id: data
+      name: Data tier
+      tier: data
+    - id: ops
+      name: Operations
+  serviceGroups:
+    - name: database
+      members:
+        - ref: 01JEXAMP00-TC01
+          networkZone: data
+    - name: backup
+      members:
+        - ref: 01JEXAMP00-TC02
+          networkZone: ops
+  externalInteractions:
+    - targetCapability: 01JEXAMP00-CA01
+      protocol: S3
+      purpose: backup storage
+      direction: outbound
+    - targetSystem: 01JEXAMP00-SY01
+      protocol: HTTPS
+      purpose: metrics and logs
+      direction: outbound
+  patternVariants:
+    - setup: multi-az
+      addsMembers:
+        - ref: 01JEXAMP00-TC01
+          role: standby
+          networkZone: data
+          serviceGroup: database

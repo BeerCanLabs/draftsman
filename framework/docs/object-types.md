@@ -97,6 +97,12 @@ Technology components live in the same `catalog/shared-services/` folder and
 keep the `shared-services` owner role as an alias, but a technology component
 is not a service definition. See Technology Components below.
 
+One service definition describes one technology at one technology release.
+A different release is a separate definition with its own `uid` and
+`definitionVersion` history. `definitionVersion` versions the definition, not
+the technology release named by `productVersion`. See
+[Technology Identity](technology-identity.md).
+
 ### Deciding `serviceRole` for a service definition
 
 `serviceRole` exists on `runtime_service`, `data_store_service`,

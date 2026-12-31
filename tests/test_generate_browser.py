@@ -65,10 +65,15 @@ class DiagramPagesInBrowserTests(unittest.TestCase):
             if name.endswith(".html"):
                 text = data.decode("utf-8")
                 self.assertEqual(text.count("Back to catalog"), 1, name)
-                self.assertEqual(text.replace(BACK_LINK, ""), expected[name].decode("utf-8"), name)
+                standalone = expected[name].decode("utf-8")
+                self.assertEqual(
+                    text.replace(BACK_LINK, "").replace('href="../index.html', 'href="index.html'),
+                    standalone,
+                    name,
+                )
                 self.assertIn(FOOTER_END + BACK_LINK + "</footer>", text)
             else:
-                self.assertEqual(data, expected[name], name)
+                self.assertEqual(data.replace(b'href="../index.html', b'href="index.html'), expected[name], name)
 
     def test_standalone_pages_have_no_back_link(self) -> None:
         std = self.tmp / "std"

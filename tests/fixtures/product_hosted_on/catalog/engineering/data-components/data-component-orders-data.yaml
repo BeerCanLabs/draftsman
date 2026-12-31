@@ -1,0 +1,12 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-DC01
+type: data_component
+name: Orders data
+repoUrl: https://example.invalid/orders-data
+owner:
+  team: orders-team
+runsOn: 01JEXAMP00-PG01
+targetEngine: postgresql
+dataClassification: internal
+containsPII: false
+catalogStatus: incomplete

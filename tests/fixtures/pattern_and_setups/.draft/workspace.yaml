@@ -1,0 +1,8 @@
+workspace:
+  name: pattern-and-setups
+  displayName: Pattern and setups fixture
+  companyName: Example Draft
+requirements:
+  activeRequirementGroups:
+    - 01JEXAMP00-RG01
+  requireActiveRequirementGroupDisposition: true

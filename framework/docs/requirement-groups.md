@@ -147,6 +147,11 @@ Always-on requirement groups are applied by object type. Workspace-mode groups
 are applied only when activated and claimed by the object, or when strict
 workspace disposition is enabled.
 
+A service definition may also record `requirementImplementations` on each named
+setup. Those entries use the same status values and evidence mechanisms as
+object-level implementations. A setup satisfaction must carry evidence. See
+[deployment-patterns.md](deployment-patterns.md).
+
 `internalComponents` entries are also evidence only when they map to an
 applicable requirement. If an internal component is modeled for a reason that
 does not directly satisfy an applicable requirement, the object must document
@@ -177,6 +182,9 @@ composition closure. The SoftwareDeploymentPattern RequirementGroup governs
 the root deployment pattern, but every referenced deployable object brings its
 own RequirementGroups. A self-managed RuntimeService, DataStoreService,
 or NetworkService must satisfy `DRAFT Service Behavior /
-runtime-substrate` by referencing the Host Standard it runs on. If the Host is
-unknown, the Draftsman asks from the workspace's approved Host Standards or
-records the missing substrate as an unresolved DraftingSession question.
+runtime-substrate` by referencing the Host Standard it runs on, unless the
+definition carries `deploymentPattern`. A definition with a pattern is exempt
+from `runtime-substrate` because the consuming product chooses the host. If the
+Host is unknown and the requirement still applies, the Draftsman asks from the
+workspace's approved Host Standards or records the missing substrate as an
+unresolved DraftingSession question.

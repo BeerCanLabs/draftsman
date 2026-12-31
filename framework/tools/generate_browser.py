@@ -30,6 +30,9 @@ if str(TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(TOOLS_ROOT))
 
 from catalog_indexes import build_domain_capability_index
+import deployment_pattern
+import product_hosted_on
+import version_change_impact
 
 try:
     from indexes import build_catalog_indexes
@@ -951,6 +954,8 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
     def browser_lifecycle_status(obj: dict[str, Any]) -> str:
         if obj.get("type") == "technology_component":
             return ""
+        if obj.get("type") in {"host", "runtime_service", "data_store_service", "network_service", "ai_gateway"}:
+            return str(obj.get("lifecycleStatus") or "")
         return obj.get("lifecycleStatus", "unknown")
 
     def browser_lifecycle_color(status: str) -> str:
@@ -959,6 +964,21 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
         return f"#{LIFECYCLE_COLORS.get(status, LIFECYCLE_COLORS['unknown'])}"
 
     owned_listener_rows = build_owned_listeners(objects)
+    workspace_requirements = load_workspace_requirements(workspace_root)
+    active_group_ids = set(workspace_requirements.get("activeRequirementGroups") or [])
+    require_disposition = workspace_requirements.get("requireActiveRequirementGroupDisposition") is True
+    workspace_config: dict[str, Any] = {}
+    workspace_config_path = workspace_root / ".draft" / "workspace.yaml"
+    if workspace_config_path.exists():
+        try:
+            loaded_config = yaml.safe_load(workspace_config_path.read_text(encoding="utf-8")) or {}
+            if isinstance(loaded_config, dict):
+                workspace_config = loaded_config
+        except Exception:
+            workspace_config = {}
+    requirement_groups = {
+        uid: item for uid, item in registry.items() if item.get("type") == "requirement_group"
+    }
     pictograms = framework_pictogram_keys()
     icon_files: dict[str, Path] = {}
     icon_warnings: list[str] = []
@@ -1091,6 +1111,49 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                 "referencedBy": referenced_by.get(object_id, []),
                 "detail": to_json(obj),
                 "existsInCatalog": True,
+                "effectiveServiceRole": (
+                    deployment_pattern.effective_service_role(
+                        obj,
+                        Path(str(obj["_source"])) if obj.get("_source") else None,
+                        workspace_config,
+                        workspace_root,
+                    )
+                    if obj.get("type") in deployment_pattern.PATTERN_FIELD_TYPES
+                    else ""
+                ),
+                "definitionVersion": deployment_pattern.display_version(obj.get("definitionVersion"))
+                if obj.get("definitionVersion")
+                and deployment_pattern.is_definition_object(
+                    obj,
+                    path=Path(str(obj["_source"])) if obj.get("_source") else None,
+                    workspace_config=workspace_config,
+                    workspace_root=workspace_root,
+                )
+                else "",
+                "productPage": product_hosted_on.build_product_page(
+                    obj,
+                    registry,
+                    requirement_groups,
+                    active_group_ids,
+                    require_disposition,
+                    workspace_config=workspace_config,
+                    workspace_root=workspace_root,
+                )
+                if obj.get("type") == "software_deployment_pattern"
+                else None,
+                "definitionPage": deployment_pattern.build_definition_page(
+                    obj,
+                    registry,
+                    requirement_groups,
+                    active_group_ids,
+                    require_disposition,
+                    path=Path(str(obj["_source"])) if obj.get("_source") else None,
+                    workspace_config=workspace_config,
+                    workspace_root=workspace_root,
+                )
+                if obj.get("type") in deployment_pattern.DEFINITION_TYPES
+                else None,
+                "consumingProducts": None,
             }
         )
 
@@ -1119,6 +1182,55 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
         if tgt:
             inbound_entry = {**rel_entry, "sourceUid": src, "sourceName": registry.get(src, {}).get("name", "")}
             inbound_rels_by_uid.setdefault(tgt, []).append(inbound_entry)
+
+    product_pages = {
+        item["uid"]: item.get("productPage")
+        for item in browser_objects
+        if item.get("type") == "software_deployment_pattern" and item.get("productPage")
+    }
+    sdps_by_uid = {
+        str(obj.get("uid")): obj
+        for obj in objects
+        if obj.get("type") == "software_deployment_pattern"
+    }
+    impact_workspace = {
+        "catalog": registry,
+        "groups": requirement_groups,
+        "active_group_ids": active_group_ids,
+        "require_disposition": require_disposition,
+        "workspace_config": workspace_config,
+        "workspace_root": workspace_root,
+    }
+    for browser_obj in browser_objects:
+        definition = registry.get(browser_obj["uid"]) or {}
+        if version_change_impact.is_impact_definition(
+            definition,
+            workspace_config=workspace_config,
+            workspace_root=workspace_root,
+        ):
+            impact = version_change_impact.collect_impact(browser_obj["uid"], impact_workspace)
+            if not impact.get("error"):
+                browser_obj["consumingProducts"] = version_change_impact.consuming_products_view(impact)
+        page = browser_obj.get("definitionPage")
+        if not page:
+            continue
+        views = {}
+        for product_uid, product_page in product_pages.items():
+            sdp = sdps_by_uid.get(product_uid)
+            if not sdp:
+                continue
+            views[product_uid] = product_hosted_on.build_consumer_view(definition, sdp, product_page)
+        page["consumerViews"] = views
+        page["versionViews"] = product_hosted_on.version_views_for_definition(
+            definition,
+            registry,
+            requirement_groups,
+            active_group_ids,
+            require_disposition,
+            path=Path(str(definition["_source"])) if definition.get("_source") else None,
+            workspace_config=workspace_config,
+            workspace_root=workspace_root,
+        )
 
     for browser_obj in browser_objects:
         uid = browser_obj["uid"]
@@ -1855,6 +1967,7 @@ def write_diagram_pages(workspace_root: Path, output_path: Path) -> dict[str, st
                 raise ValueError(f"output name {stem} is already used by another pattern")
             model = gd.Model(catalog, pattern, False)
             dm = gd.diagram_of(model)
+            dm.hosted_href_prefix = "../"
             page = gd.render_page(model, dm, back_link=back_link)
             svgs = gd._svg_pair(dm, stem)
             diagrams_dir.mkdir(parents=True, exist_ok=True)

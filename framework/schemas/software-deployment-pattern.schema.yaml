@@ -22,6 +22,7 @@ optionalFields:
 - serviceGroups
 - decisionRecords
 - requirementImplementations
+- serviceUses
 - tierVariants
 - diagramOrder
 enumFields:
@@ -43,6 +44,7 @@ fieldTypes:
   followsReferenceArchitecture: str
   notes: dict
   diagramOrder: dict
+  serviceUses: list
 notes:
   optionalFields:
   - availabilityTarget
@@ -84,8 +86,10 @@ notes:
   decisionRecords: list
   requirementGroups: list
   requirementImplementations: list
+  serviceUses: list
   tierVariants: list
 collectionSchemas:
+  serviceUses: serviceUse
   scalingUnits: scalingUnit
   networkZones: networkZone
   serviceGroups: serviceGroup
@@ -171,6 +175,20 @@ networkZone:
     application / data) when it maps cleanly to one of those requirement classes;
     leave tier unset for management, CI/CD, or mixed-purpose zones. Use workspace
     vocabulary list networkZones for approved zone IDs.
+serviceUse:
+  requiredFields:
+  - definition
+  optionalFields:
+  - version
+  - setup
+  fieldTypes:
+    definition: str
+    version: str
+    setup: str
+  fieldDescriptions:
+    definition: UID of a service definition this product consumes through substrate, runsOn, exposedThrough, or an inherited reference-architecture edge.
+    version: Optional definitionVersion the product pinned. A leading v is ignored when comparing versions. Technology release changes are a different definition, not a new version of this one.
+    setup: Optional setup id on the pinned version of that definition.
 serviceGroup:
   requiredFields:
   - name
@@ -363,6 +381,11 @@ fieldDescriptions:
   uid: Use the generated opaque UID for object identity. Do not edit it for display-name, product-name, or taxonomy changes.
   aliases: List prior or alternate human-readable names that should resolve to this object.
   diagramOrder: Optional box order for the generated diagrams. logical and deployment list {ref, position} entries. When present, diagramOrder wins over a legacy diagram_layout for this pattern.
+  serviceUses: >
+    Optional pin list. Each entry names a consumed service definition and, optionally,
+    the definitionVersion and setup id the product uses. Keys are definition, version
+    and setup only. Moving to another technology release changes the definition uid,
+    not definitionVersion. A product file that contains serviceNeeds is a validation error.
   tierVariants: >
     Per-environment-tier architectural declarations for this SDP. Each entry references
     an environment_tier UID and captures where this SDP deploys (provider + region) and

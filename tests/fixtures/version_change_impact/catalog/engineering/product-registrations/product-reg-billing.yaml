@@ -1,0 +1,16 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-PR02
+type: product_registration
+name: Billing
+catalogStatus: complete
+status: active
+owner:
+  team: billing-team
+repository:
+  url: https://github.com/example/billing
+  provider: github
+  owner: example
+  name: billing
+  defaultBranch: main
+  id: 1002
+  ownerId: 2001

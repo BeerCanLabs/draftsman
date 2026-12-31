@@ -21,6 +21,8 @@ from uid_utils import UID_PATTERN_TEXT, generate_uid
 from protocol_families import family
 from exposure import EDGE_SLOTS as EXPOSURE_EDGE_SLOTS
 import registration_policy
+import deployment_pattern
+import product_hosted_on
 try:
     from domain_layout import (
         DOMAIN_LABEL_KEYS,
@@ -367,19 +369,6 @@ def service_definition_folders(workspace_config: dict[str, Any] | None) -> list[
     return []
 
 
-def _path_in_folder(path: Path, folder: str, workspace_root: Path | None) -> bool:
-    parts = Path(folder).parts
-    if not parts:
-        return False
-    if workspace_root is not None:
-        try:
-            rel = path.resolve().relative_to(workspace_root.resolve()).parts
-        except ValueError:
-            return False
-        return rel[: len(parts)] == parts or (rel[:1] == ("catalog",) and rel[1 : 1 + len(parts)] == parts)
-    return any(path.parts[i : i + len(parts)] == parts for i in range(len(path.parts)))
-
-
 def service_role(
     obj: dict[str, Any],
     path: Path | None,
@@ -387,15 +376,7 @@ def service_role(
     workspace_root: Path | None = None,
 ) -> str:
     """Return 'definition' or 'instance' for an infrastructure object (D51)."""
-    declared = obj.get("serviceRole")
-    if declared in ("definition", "instance"):
-        return str(declared)
-    if path is None:
-        return "instance"
-    for folder in service_definition_folders(workspace_config):
-        if _path_in_folder(Path(path), folder, workspace_root):
-            return "definition"
-    return "instance"
+    return deployment_pattern.effective_service_role(obj, path, workspace_config, workspace_root)
 
 
 def _object_role(obj: dict[str, Any], context: dict[str, Any]) -> str | None:
@@ -582,7 +563,7 @@ def _digest_sdp_product_substrate(obj: dict, catalog_by_id: dict) -> str:
             seen_hosts.add(runs_on)
             hosts.append(host)
     dumped = yaml.safe_dump(
-        {"object": obj, "components": components, "runsOn": hosts},
+        _without_loader_fields({"object": obj, "components": components, "runsOn": hosts}),
         sort_keys=True,
         allow_unicode=True,
     )
@@ -952,7 +933,7 @@ def sdp_dependent_objects(sdp: dict[str, Any], catalog_by_id: dict[str, dict[str
 def _digest_sdp_with_dependents(obj: dict, catalog_by_id: dict) -> str:
     # The gate is ratcheted on the pattern and the objects it depends on: a change to any of them re-arms it.
     dumped = yaml.safe_dump(
-        {"object": obj, "dependents": sdp_dependent_objects(obj, catalog_by_id)},
+        _without_loader_fields({"object": obj, "dependents": sdp_dependent_objects(obj, catalog_by_id)}),
         sort_keys=True,
         allow_unicode=True,
     )
@@ -964,8 +945,17 @@ register_ratchet_rule(
 )
 
 
+def _without_loader_fields(value: Any) -> Any:
+    """Drop loader metadata such as _source so ratchet hashes stay catalog content."""
+    if isinstance(value, dict):
+        return {key: _without_loader_fields(item) for key, item in value.items() if not str(key).startswith("_")}
+    if isinstance(value, list):
+        return [_without_loader_fields(item) for item in value]
+    return value
+
+
 def object_hash(obj: dict[str, Any]) -> str:
-    dumped = yaml.safe_dump(obj, sort_keys=True, allow_unicode=True)
+    dumped = yaml.safe_dump(_without_loader_fields(obj), sort_keys=True, allow_unicode=True)
     return hashlib.sha256(dumped.encode("utf-8")).hexdigest()
 
 
@@ -2446,9 +2436,15 @@ def mechanism_satisfied(obj: dict[str, Any], mechanism: dict[str, Any], catalog_
     if mechanism_type == "deploymentConfiguration":
         quality = mechanism.get("criteria", {}).get("quality")
         configurations = obj.get("deploymentConfigurations", [])
-        if not isinstance(configurations, list):
+        setups = obj.get("setups", [])
+        candidates = []
+        if isinstance(configurations, list):
+            candidates.extend(configurations)
+        if isinstance(setups, list):
+            candidates.extend(setups)
+        if not candidates:
             return False
-        for configuration in configurations:
+        for configuration in candidates:
             if not isinstance(configuration, dict):
                 continue
             qualities = configuration.get("addressesQualities", [])
@@ -3344,7 +3340,10 @@ def validate_standard(
                 failures.append(f"{path}: {field} references unknown object '{ref}'")
     if object_type in SERVICE_TYPES:
         if obj.get("deliveryModel") == "self-managed":
-            for field in ("host", "primaryTechnologyComponent"):
+            required_fields = ["primaryTechnologyComponent"]
+            if not deployment_pattern.carries_deployment_pattern(obj):
+                required_fields.insert(0, "host")
+            for field in required_fields:
                 if not is_non_empty(obj.get(field)):
                     failures.append(f"{path}: {object_type} with deliveryModel self-managed must declare {field}")
         for field in ("host", "primaryTechnologyComponent"):
@@ -4612,8 +4611,12 @@ def find_relationship_for_implementation(
 
 
 def find_deployment_configuration(obj: dict[str, Any], implementation: dict[str, Any]) -> bool:
-    configurations = obj.get("deploymentConfigurations", [])
-    if not isinstance(configurations, list):
+    configurations = []
+    for field in ("deploymentConfigurations", "setups"):
+        value = obj.get(field, [])
+        if isinstance(value, list):
+            configurations.extend(value)
+    if not configurations:
         return False
     key = implementation.get("key")
     ref = implementation.get("ref")
@@ -4682,7 +4685,11 @@ def implementation_resolves(
     if mechanism == "relationship":
         return find_relationship_for_implementation(obj, implementation, catalog_by_id)
     if mechanism == "deploymentConfiguration":
-        return find_deployment_configuration(obj, implementation)
+        if find_deployment_configuration(obj, implementation):
+            return True
+        ref = implementation.get("ref")
+        target = catalog_by_id.get(str(ref)) if is_non_empty(ref) else None
+        return bool(target and target.get("type") in {"runtime_service", "data_store_service", "network_service", "host", "ai_gateway"})
     if mechanism == "technologyComponent":
         return find_technology_component_reference(obj, implementation, catalog_by_id)
     if mechanism == "technologyComponentConfiguration":
@@ -4836,7 +4843,7 @@ def validate_capability(
             continue
         ref = implementation.get("ref")
         target = catalog_by_id.get(str(ref)) if is_non_empty(ref) else None
-        if not target or target.get("type") not in {"technology_component", "runtime_service", "data_store_service", "network_service", "ai_gateway"}:
+        if not target or target.get("type") not in {"technology_component", "host", "runtime_service", "data_store_service", "network_service", "ai_gateway"}:
             failures.append(f"{context}: Set ref to an existing TechnologyComponent or service definition UID; capability lifecycle applies only to discrete vendor product versions or shared enterprise services")
         lifecycle_status = implementation.get("lifecycleStatus")
         if lifecycle_status not in VALID_IMPLEMENTATION_STATUSES:
@@ -5040,7 +5047,19 @@ def validate_applicable_requirements(
         for requirement in requirements:
             if not isinstance(requirement, dict) or not requirement_applies_to_object(requirement, obj):
                 continue
+            if deployment_pattern.requirement_exempted(obj, group_id, str(requirement.get("id") or "")):
+                continue
             valid, message = validate_requirement(obj, requirement, group_id, catalog_by_id)
+            if not valid and deployment_pattern.definition_requirement_satisfied_by_setups(
+                obj,
+                group_id,
+                requirement,
+                catalog_by_id,
+                requirement_groups,
+                active_group_ids or set(),
+                require_active_group_disposition,
+            ):
+                valid = True
             if not valid:
                 record_requirement_gap(obj, path, message, failures, warnings)
     validate_requirement_implementations(
@@ -5822,6 +5841,57 @@ def migrate_legacy_framework_source(workspace_root: Path) -> list[Path]:
     _stage_for_update_commit(workspace_root, staged)
     return changed
 
+DEPRECATED_DEFINITION_STATUSES = {"deprecated", "retired"}
+
+
+def validate_technology_identity(
+    objects: dict[Path, dict[str, Any]],
+    catalog_by_id: dict[str, dict[str, Any]],
+    failures: list[str],
+    warnings: list[str],
+    *,
+    workspace_config: dict[str, Any] | None = None,
+    workspace_root: Path | None = None,
+) -> None:
+    """Technology releases are separate definitions; acceptable use is lifecycle, not semver."""
+    for path, obj in objects.items():
+        if not isinstance(obj, dict) or obj.get("type") != "software_deployment_pattern":
+            continue
+        product_name = str(obj.get("name") or obj.get("uid") or "product")
+        consumed = set(
+            product_hosted_on.consumption_links(
+                obj,
+                catalog_by_id,
+                workspace_config=workspace_config,
+                workspace_root=workspace_root,
+            )
+        )
+
+        warned: set[str] = set()
+        for definition_uid in sorted(consumed):
+            definition = catalog_by_id.get(definition_uid)
+            if not isinstance(definition, dict):
+                continue
+            if not deployment_pattern.is_definition_object(
+                definition,
+                path=next((item_path for item_path, item in objects.items() if item is definition), None),
+                workspace_config=workspace_config,
+                workspace_root=workspace_root,
+            ):
+                continue
+            status = definition.get("lifecycleStatus")
+            if status not in DEPRECATED_DEFINITION_STATUSES:
+                continue
+            if definition_uid in warned:
+                continue
+            warned.add(definition_uid)
+            definition_name = str(definition.get("name") or definition_uid)
+            warnings.append(
+                f"WARNING {product_name} uses {definition_name} ({definition_uid}), "
+                f"whose lifecycleStatus is {status}"
+            )
+
+
 def main(argv: list[str] | None = None) -> int:
 
     args = parse_args(argv or sys.argv[1:])
@@ -5872,11 +5942,11 @@ def main(argv: list[str] | None = None) -> int:
     objects = apply_object_patches(objects, failures)
     structural_failures.extend(failures[before_patches:])
 
-    catalog_by_id = {
-        obj["uid"]: obj
-        for obj in objects.values()
-        if isinstance(obj, dict) and is_non_empty(obj.get("uid"))
-    }
+    catalog_by_id = {}
+    for path, obj in objects.items():
+        if isinstance(obj, dict) and is_non_empty(obj.get("uid")):
+            obj["_source"] = str(_source_path(path))
+            catalog_by_id[obj["uid"]] = obj
     
     from uid_utils import derive_inline_relationships
     derived = derive_inline_relationships(catalog_by_id)
@@ -6017,6 +6087,21 @@ def main(argv: list[str] | None = None) -> int:
                 active_group_ids,
                 require_active_group_disposition,
             )
+        if obj.get("type") in deployment_pattern.PATTERN_FIELD_TYPES or any(
+            field in obj for field in ("deploymentPattern", "setups", "definitionVersion", "changelog")
+        ):
+            deployment_pattern.validate_definition_fields(
+                obj,
+                path,
+                catalog_by_id,
+                requirement_groups,
+                active_group_ids,
+                require_active_group_disposition,
+                failures,
+                warnings,
+                workspace_config=exposure_role_context.get("workspace_config") or {},
+                workspace_root=workspace_root,
+            )
         if obj.get("type") == "reference_architecture":
             validate_ra(
                 obj,
@@ -6052,8 +6137,25 @@ def main(argv: list[str] | None = None) -> int:
                 require_active_group_disposition,
             )
             validate_service_group_refs(obj, path, decision_record_ids, catalog_by_id, failures, warnings=warnings)
+            product_hosted_on.validate_service_uses(
+                obj,
+                path,
+                catalog_by_id,
+                failures,
+                workspace_config=exposure_role_context.get("workspace_config") or {},
+                workspace_root=workspace_root,
+            )
         elif obj.get("type") == "product_registration":
             validate_product_registration(obj, path, business_taxonomy, failures, warnings, registration_rules)
+
+    validate_technology_identity(
+        objects,
+        catalog_by_id,
+        failures,
+        warnings,
+        workspace_config=exposure_role_context.get("workspace_config") or {},
+        workspace_root=workspace_root,
+    )
 
     if args.deployment_ready:
         sdp_uid, target_uid = args.deployment_ready
