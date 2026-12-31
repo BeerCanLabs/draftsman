@@ -19,6 +19,6 @@ Then copy the team CI workflow, `.draft/framework/templates/github/product-repo-
 ## Step 4: Validate and sync
 
 1. Edit `.draft/sdp.yaml` in your product repository and open a pull request.
-2. The **DRAFT preview** check validates it against the drafting table, and **DRAFT YAML drift** flags code changes that come without a YAML update. To check locally first: `python3 <table>/.draft/framework/tools/team_ci.py preview --repo-root . --repository OWNER/NAME --table <table>` (a product repository has no `.draft/framework/` of its own).
+2. The **DRAFT preview** check runs `team_ci.py preview --all-registrations` and validates every active registration for the repository against the drafting table, and **DRAFT YAML drift** flags code changes that come without a YAML update. For a local single-product preview: `python3 <table>/.draft/framework/tools/team_ci.py preview --repo-root . --repository OWNER/NAME --table <table>` (a product repository has no `.draft/framework/` of its own).
 3. Merge. The workflow syncs `.draft/sdp.yaml` and `.draft/catalog/` to `drafting-table` with a short-lived App token; the receiver opens and merges the sync pull request there.
 4. `drafting-table` holds no read access to your source code repository.

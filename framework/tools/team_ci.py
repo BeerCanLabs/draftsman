@@ -4,7 +4,8 @@
 Runs in a product team's repository from ``templates/github/product-repo-draft-ci.yml.tmpl``:
 
 * ``drift``: does this change touch the product's components without touching its DRAFT YAML
-  (``.draft/sdp.yaml``, ``.draft/catalog/``)? On a pull request it flags that (a warning, or a failure
+  (``.draft/sdp.yaml``, ``.draft/catalog/``, a module ``.draft/definition.yaml``, or a
+  ``.draft/reference-architecture.yaml``)? On a pull request it flags that (a warning, or a failure
   in ``fail`` mode) unless the acknowledge label is on the pull request.
 * ``preview``: what the drafting table's receiver would do with this commit. It packs the product's
   YAML, or one module manifest when ``--module-path`` is set, applies it to a scratch checkout of the
@@ -216,7 +217,8 @@ def drift_message(drift: Drift, config: Dict[str, Any]) -> str:
         return f"{len(drift.components)} component file(s) changed; the '{config['acknowledgeLabel']}' label records that the architecture did not change."
     shown = ", ".join(drift.components[:10]) + (" …" if len(drift.components) > 10 else "")
     return (f"{len(drift.components)} component file(s) changed without a DRAFT YAML update: {shown}. "
-            f"Update .draft/sdp.yaml or .draft/catalog/ in this pull request, or add the '{config['acknowledgeLabel']}' "
+            f"Update .draft/sdp.yaml, .draft/catalog/, a module .draft/definition.yaml, or a "
+            f".draft/reference-architecture.yaml in this pull request, or add the '{config['acknowledgeLabel']}' "
             "label if the architecture did not change.")
 
 
