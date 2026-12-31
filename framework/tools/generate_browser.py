@@ -32,6 +32,7 @@ if str(TOOLS_ROOT) not in sys.path:
 from catalog_indexes import build_domain_capability_index
 import deployment_pattern
 import product_hosted_on
+import version_change_impact
 
 try:
     from indexes import build_catalog_indexes
@@ -1152,6 +1153,7 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                 )
                 if obj.get("type") in deployment_pattern.DEFINITION_TYPES
                 else None,
+                "consumingProducts": None,
             }
         )
 
@@ -1191,11 +1193,27 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
         for obj in objects
         if obj.get("type") == "software_deployment_pattern"
     }
+    impact_workspace = {
+        "catalog": registry,
+        "groups": requirement_groups,
+        "active_group_ids": active_group_ids,
+        "require_disposition": require_disposition,
+        "workspace_config": workspace_config,
+        "workspace_root": workspace_root,
+    }
     for browser_obj in browser_objects:
+        definition = registry.get(browser_obj["uid"]) or {}
+        if version_change_impact.is_impact_definition(
+            definition,
+            workspace_config=workspace_config,
+            workspace_root=workspace_root,
+        ):
+            impact = version_change_impact.collect_impact(browser_obj["uid"], impact_workspace)
+            if not impact.get("error"):
+                browser_obj["consumingProducts"] = version_change_impact.consuming_products_view(impact)
         page = browser_obj.get("definitionPage")
         if not page:
             continue
-        definition = registry.get(browser_obj["uid"]) or {}
         views = {}
         for product_uid, product_page in product_pages.items():
             sdp = sdps_by_uid.get(product_uid)
@@ -1203,6 +1221,16 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                 continue
             views[product_uid] = product_hosted_on.build_consumer_view(definition, sdp, product_page)
         page["consumerViews"] = views
+        page["versionViews"] = product_hosted_on.version_views_for_definition(
+            definition,
+            registry,
+            requirement_groups,
+            active_group_ids,
+            require_disposition,
+            path=Path(str(definition["_source"])) if definition.get("_source") else None,
+            workspace_config=workspace_config,
+            workspace_root=workspace_root,
+        )
 
     for browser_obj in browser_objects:
         uid = browser_obj["uid"]

@@ -1,0 +1,43 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-SD03
+type: software_deployment_pattern
+name: Storefront
+catalogStatus: incomplete
+lifecycleStatus: candidate
+owner:
+  team: web-team
+deploymentTargets: example-storefront-boundary
+availabilityRequirement: Storefront records availability on the product.
+dataClassification: internal
+failureDomain: Storefront fails within the storefront deployment boundary.
+patternDeviations: none
+networkZones:
+  - id: data
+    name: Data
+    tier: data
+serviceGroups:
+  - name: storefront
+    deploymentTarget: example-storefront-boundary
+    deployableObjects:
+      - ref: 01JEXAMP00-DC03
+        diagramTier: data
+        networkZone: data
+requirementImplementations:
+  - requirementGroup: 01JEXAMP00-RG01
+    requirementId: backup-storage
+    status: not-applicable
+    notes: Storefront does not store backups itself.
+  - requirementGroup: 01JEXAMP00-RG01
+    requirementId: encryption-at-rest
+    status: satisfied
+    mechanism: deploymentConfiguration
+    ref: 01JEXAMP00-PG01
+    criteria:
+      capability: 01JEXAMP00-CA03
+decisionRecords:
+  - ref: 01JEXAMP00-DR02
+    key: noApplicablePattern
+  - ref: 01JEXAMP00-DR02
+    key: externalDependencies
+  - ref: 01JEXAMP00-DR02
+    key: noCrossBoundaryConnections

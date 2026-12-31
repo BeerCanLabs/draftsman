@@ -1,0 +1,55 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-SD01
+type: software_deployment_pattern
+name: Orders
+catalogStatus: incomplete
+lifecycleStatus: candidate
+owner:
+  team: orders-team
+encryptionAtRest: true
+deploymentTargets: example-orders-boundary
+availabilityRequirement: Orders targets the availability recorded by its pinned service setup.
+dataClassification: internal
+failureDomain: Orders fails within the orders deployment boundary.
+patternDeviations: none
+networkZones:
+  - id: data
+    name: Data
+    tier: data
+serviceGroups:
+  - name: orders
+    deploymentTarget: example-orders-boundary
+    deployableObjects:
+      - ref: 01JEXAMP00-DC01
+        diagramTier: data
+        networkZone: data
+serviceUses:
+  - definition: 01JEXAMP00-PG01
+    version: 2.3.0
+    setup: multi-az
+requirementImplementations:
+  - requirementGroup: 01JEXAMP00-RG01
+    requirementId: backup-storage
+    status: not-applicable
+    notes: Orders does not store backups itself.
+  - requirementGroup: 01JEXAMP00-RG01
+    requirementId: encryption-at-rest
+    status: satisfied
+    mechanism: field
+    key: encryptionAtRest
+    notes: Orders data is stored only on encrypted volumes
+  - requirementGroup: 01JEXAMP00-RG01
+    requirementId: availability-target
+    status: satisfied
+    mechanism: deploymentConfiguration
+    ref: 01JEXAMP00-PG01
+    criteria:
+      capability: 01JEXAMP00-CA02
+    notes: Availability comes from the pinned PostgreSQL Database setup
+decisionRecords:
+  - ref: 01JEXAMP00-DR02
+    key: noApplicablePattern
+  - ref: 01JEXAMP00-DR02
+    key: externalDependencies
+  - ref: 01JEXAMP00-DR02
+    key: noCrossBoundaryConnections

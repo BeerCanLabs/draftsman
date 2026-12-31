@@ -1,0 +1,8 @@
+workspace:
+  name: version-change-impact
+  displayName: Version change impact fixture
+  companyName: Example Draft
+requirements:
+  activeRequirementGroups:
+    - 01JEXAMP00-RG01
+  requireActiveRequirementGroupDisposition: true

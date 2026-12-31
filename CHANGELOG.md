@@ -17,6 +17,8 @@
 - Validation error when `definitionVersion` is not `MAJOR.MINOR.PATCH` with an optional leading `v`.
 - Capability implementations may reference a host service definition.
 - [Technology Identity](framework/docs/technology-identity.md) and authoring-skill guidance that technology releases are separate definitions.
+- `draft impact <uid>` lists each consuming product, its owner, consumption links, pinned version and setup, and the requirements it relies on that definition for. Dropped satisfactions are flagged `(dropped in <current version>)`. `--format json` prints the same consumers. The definition page shows the same table in Consuming products.
+- Earlier changelog entries keep that version's setups and requirement satisfactions so a product pinned to the earlier version stays unchanged until it adopts. If those setups were not stored, the product sees the current ones with a note.
 
 ### Changed
 
@@ -41,7 +43,7 @@
 
 ### Migration Notes
 
-- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition and add `serviceUses` on a product to pin a consumed definition version and setup. Existing definitions without those fields continue to validate.
+- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition and add `serviceUses` on a product to pin a consumed definition version and setup. When publishing a new definition version, copy the replaced version's setups and requirement satisfactions into its changelog entry if products may remain pinned to it, run `draft impact`, and notify consuming owners through the team's own channels. Existing definitions without those fields continue to validate.
 
 ## 1.29.0 - 2026-12-30
 
