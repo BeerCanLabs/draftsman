@@ -152,6 +152,7 @@ class ScriptTests(unittest.TestCase):
     def test_the_preview_script_validates_against_a_table_checkout(self) -> None:
         shutil.copytree(FIXTURES / "central_workspace", self.product / ".draft-table")
         run = job_step("preview", "Preview the Drafting Table with this YAML")["run"]
+        self.assertIn("--all-registrations", run)
         out = self.bash(run, {"REPOSITORY": "example-org/absence-service", "COMMIT": "a" * 40})
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("DRAFT preview: valid", self.summary.read_text())

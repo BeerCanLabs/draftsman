@@ -99,6 +99,9 @@ class GlobAndConfigTests(unittest.TestCase):
         self.assertEqual(drift.components, ["src/a.py"])
         self.assertTrue(drift.flagged)
         self.assertFalse(team_ci.classify(["src/a.py", ".draft/sdp.yaml"], config).flagged)
+        self.assertFalse(team_ci.classify(["src/a.py", "modules/store/.draft/definition.yaml"], config).flagged)
+        self.assertTrue(team_ci.matches("modules/store/.draft/definition.yaml", config["draftPaths"]))
+        self.assertTrue(team_ci.matches("architectures/edge/.draft/reference-architecture.yaml", config["draftPaths"]))
         self.assertFalse(team_ci.classify(["src/a.py"], config, ["draft-no-change"]).flagged)
         self.assertFalse(team_ci.classify(["README.md", "src/a.test.ts"], config).flagged)
 
@@ -167,6 +170,9 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(result["status"], "valid", result["validation"])
         self.assertEqual(result["files"], [".draft/sdp.yaml"])
         self.assertEqual(sorted(p.relative_to(repo.table).as_posix() for p in repo.table.rglob("*")), before)
+        combined = team_ci.preview_all_registrations(repo.root, REPOSITORY, repo.table)
+        self.assertEqual(combined["status"], "valid", combined["validation"])
+        self.assertEqual(combined["files"], [".draft/sdp.yaml"])
 
     def test_what_receive_would_refuse_is_reported(self) -> None:
         repo = Repo(self)
