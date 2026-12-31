@@ -452,6 +452,37 @@ class ProductHostedOnTests(unittest.TestCase):
         rows = {row["requirementId"]: row for row in self.example_rows(orders["productPage"])}
         self.assertEqual(rows["availability-target"]["status"], "Gap")
 
+    def test_deployment_configuration_ref_requires_consumption_and_setup_capability(self) -> None:
+        data = self.load_orders()
+        for entry in data["requirementImplementations"]:
+            if entry.get("requirementId") == "availability-target":
+                entry["ref"] = "01JEXAMP00-NS01"
+        self.write_orders(data)
+        unconsumed = run_validate(self.workspace)
+        combined = unconsumed.stdout + unconsumed.stderr
+        self.assertIn(
+            "[Orders] Update requirementImplementation for Example Product Requirements / availability-target because mechanism 'deploymentConfiguration' does not resolve against the object",
+            combined,
+        )
+
+        data = self.load_orders()
+        data["serviceUses"][0]["setup"] = "single-zone"
+        self.write_orders(data)
+        missing_capability = run_validate(self.workspace)
+        combined = missing_capability.stdout + missing_capability.stderr
+        self.assertIn(
+            "[Orders] Update requirementImplementation for Example Product Requirements / availability-target because mechanism 'deploymentConfiguration' does not resolve against the object",
+            combined,
+        )
+
+        self.orders_path().write_text(ORDERS.read_text(encoding="utf-8"), encoding="utf-8")
+        accepted = run_validate(self.workspace)
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+        self.assertNotIn(
+            "[Orders] Update requirementImplementation for Example Product Requirements / availability-target because mechanism 'deploymentConfiguration' does not resolve against the object",
+            accepted.stdout + accepted.stderr,
+        )
+
     def test_not_compliant_service_evidence_keeps_the_suffix(self) -> None:
         data = self.load_orders()
         for entry in data["requirementImplementations"]:

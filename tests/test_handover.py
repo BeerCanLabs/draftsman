@@ -454,12 +454,20 @@ class HandoverTests(unittest.TestCase):
         self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
         self.assertTrue(self.central_path.is_file())
         self.assertFalse((self.cache() / "definition.yaml").exists())
+        notes = self.table / f"catalog/{POSTGRES_UID}-notes.yaml"
+        notes.write_text("schemaVersion: '1.0'\ntype: system\nname: Notes beside the removed uid\n", encoding="utf-8")
         result = run_validate(self.table)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(
             f'{POSTGRES_UID} was removed by its owning registration "Example database module"',
             result.stdout,
         )
+        self.assertIn(f"catalog/{POSTGRES_UID}-notes.yaml", result.stdout)
+        self.assertNotIn(
+            f'catalog/{POSTGRES_UID}-notes.yaml: {POSTGRES_UID} was removed by its owning registration',
+            result.stdout,
+        )
+        notes.unlink()
         impact = run_impact(self.table, POSTGRES_UID)
         self.assertEqual(impact.returncode, 1)
         self.assertIn(
@@ -598,6 +606,22 @@ class HandoverTests(unittest.TestCase):
         self.assertEqual(missing.returncode, 0, missing.stderr)
         self.assertNotIn("DRIFT", missing.stdout)
         self.assertIn("cannot read --base", missing.stderr)
+
+        empty = subprocess.run(
+            [sys.executable, str(TEAM_CI), "handover-drift", "--workspace", str(self.table)],
+            capture_output=True, text=True, cwd=str(ROOT),
+        )
+        self.assertEqual(empty.returncode, 0, empty.stderr)
+        self.assertNotIn("DRIFT", empty.stdout)
+        self.assertIn("handover-drift skipped: --base is empty", empty.stderr)
+
+        self.central_path.write_text(yaml.safe_dump(changed, sort_keys=False), encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "restore central copy")
+        self.git("commit", "--allow-empty", "-q", "-m", "later dispatch commit")
+        parent = self.drift("HEAD~1")
+        self.assertEqual(parent.returncode, 0, parent.stderr)
+        self.assertNotIn("DRIFT", parent.stdout)
 
     def test_reference_architecture_handover_keeps_uid(self) -> None:
         ra_path = self.table / "catalog/governance/reference-architectures/ra-example-edge.yaml"

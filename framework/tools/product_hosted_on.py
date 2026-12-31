@@ -482,6 +482,42 @@ def setup_provides_capability(rows: list[dict[str, Any]], capability: str) -> bo
     return False
 
 
+def consumed_definition_provides_capability(
+    sdp: dict[str, Any],
+    definition: dict[str, Any],
+    capability: str,
+    catalog: dict[str, dict[str, Any]],
+    groups: dict[str, dict[str, Any]],
+    active_group_ids: set[str],
+    require_disposition: bool,
+    consumed: set[str],
+) -> bool:
+    """True when a consumed definition's current or pinned setup provides the capability.
+
+    A missing pin follows the current definition, the same way the product page does.
+    An unconsumed definition or an invalid pin does not resolve.
+    """
+    uid = _text(definition.get("uid"))
+    if not capability or not uid or uid not in consumed:
+        return False
+    pin = pin_for(sdp, uid)
+    if not pin_is_valid(sdp, definition, pin, consumed):
+        return False
+    recorded_version = _text((pin or {}).get("version"))
+    recorded_setup = _text((pin or {}).get("setup"))
+    snapshot = version_snapshot(definition, recorded_version or None)
+    rows = effective_rows_for_pin(
+        definition,
+        snapshot,
+        recorded_setup,
+        catalog,
+        groups,
+        active_group_ids,
+        require_disposition,
+    )
+    return setup_provides_capability(rows, capability)
+
+
 def effective_rows_for_pin(
     definition: dict[str, Any],
     snapshot: dict[str, Any],
@@ -679,10 +715,19 @@ def evaluate_product_requirements(
             resolved_services: list[str] = []
             if entry and entry.get("status") in {"satisfied", "not-compliant"}:
                 for uid in referenced_definitions(obj, entry, requirement, consumed, catalog, sdp):
-                    state = pin_state.get(uid)
-                    if not state:
+                    definition = catalog.get(uid)
+                    if not isinstance(definition, dict):
                         continue
-                    if capability and setup_provides_capability(state["rows"], capability):
+                    if capability and consumed_definition_provides_capability(
+                        sdp,
+                        definition,
+                        capability,
+                        catalog,
+                        groups,
+                        active_group_ids,
+                        require_disposition,
+                        consumed,
+                    ):
                         resolved_services.append(uid)
             minimum = int(requirement.get("minimumSatisfactions", 1) or 1)
             own_count = 0

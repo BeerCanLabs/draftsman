@@ -38,4 +38,15 @@ jobs:
         run: python3 .draft/framework/tools/team_ci.py orphans --workspace .
 
       - name: Warn about handed-over definition drift
-        run: python3 .draft/framework/tools/team_ci.py handover-drift --workspace . --base "${{ github.event.pull_request.base.sha }}"
+        env:
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base="$PULL_REQUEST_BASE"
+          if [ -z "$base" ]; then
+            base=$(git rev-parse --verify HEAD~1 2>/dev/null || true)
+          fi
+          if [ -z "$base" ]; then
+            echo "handover-drift skipped: no pull request base and no HEAD~1"
+          else
+            python3 .draft/framework/tools/team_ci.py handover-drift --workspace . --base "$base"
+          fi
