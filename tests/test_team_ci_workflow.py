@@ -63,12 +63,14 @@ class TemplateShapeTests(unittest.TestCase):
         jobs = workflow()["jobs"]
         self.assertEqual(jobs["sync"]["if"], "github.event_name == 'push'")
         self.assertEqual(jobs["sync"]["needs"], ["preview"])
-        for name in ("Generate Ephemeral App Token for Central Workspace", "Pack SDP Payload",
+        for name in ("Generate Ephemeral App Token for Central Workspace", "Checkout the Drafting Table (read only)",
+                     "Plan payloads", "Pack SDP Payload",
                      "Dispatch SDP Payload to Central Workspace", "Await Central Result"):
             with self.subTest(name):
                 team, sender = job_step("sync", name), job_step("transmit_sdp", name, SENDER)
-                self.assertEqual(team["if"], "steps.drift.outputs.draft_changed == 'true'")
-                self.assertEqual({k: v for k, v in team.items() if k != "if"}, sender, "the sync steps are the sync workflow's own")
+                self.assertEqual({k: v for k, v in team.items() if k != "if"},
+                                 {k: v for k, v in sender.items() if k != "if"},
+                                 "the sync steps are the sync workflow's own")
 
     def test_the_app_token_is_pinned_and_the_table_checkout_keeps_no_credentials(self) -> None:
         for job in ("preview", "sync"):

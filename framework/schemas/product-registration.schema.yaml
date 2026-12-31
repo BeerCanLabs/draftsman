@@ -10,6 +10,7 @@ requiredFields:
 - repository
 defaultOwnerRole: engineering
 optionalFields:
+- kind
 - status
 - aliases
 - description
@@ -17,10 +18,15 @@ optionalFields:
 - tags
 - businessContext
 - sdpManifest
+- handover
 - notes
 - decisionRecords
 - requirementImplementations
 enumFields:
+  kind:
+  - product
+  - service_definition
+  - reference_architecture
   status:
   - pending
   - active
@@ -30,6 +36,7 @@ enumFields:
   - incomplete
   - complete
 fieldTypes:
+  kind: str
   status: str
   aliases: list
   owner: dict
@@ -37,6 +44,7 @@ fieldTypes:
   businessContext: dict
   repository: dict
   sdpManifest: dict
+  handover: dict
   notes: dict
   decisionRecords: list
   requirementImplementations: list
@@ -47,6 +55,7 @@ dictSubSchemas:
   businessContext: businessContext
   repository: productRepository
   sdpManifest: sdpManifestSpec
+  handover: handover
 businessContext:
   optionalFields:
   - pillar
@@ -124,7 +133,10 @@ sdpManifest:
     branch: str
   fieldDescriptions:
     mode: How the decentralized SDP is linked (git = remote product repo manifest, local_path = path relative to workspace, inline = legacy catalog reference).
-    path: Path to the SDP manifest within the product repo (defaults to .draft/sdp.yaml).
+    path: >
+      Product: path to the SDP manifest within the product repo (defaults to .draft/sdp.yaml).
+      Service definition or reference architecture: the module's own .draft folder, for example
+      modules/example-store/.draft. The path must end in /.draft.
     branch: Git branch where the SDP manifest is maintained (defaults to main).
 decisionRecordRef:
   requiredFields:
@@ -148,12 +160,21 @@ requirementImplementation:
     - not-compliant
   fieldTypes:
     criteria: dict
+handover:
+  optionalFields:
+  - uids
+  fieldTypes:
+    uids: list
+  fieldDescriptions:
+    uids: The one centrally written uid this module registration owns after handover.
 aiHint: >
-  A ProductRegistration advertises the central registration contract for an engineering product.
-  It links a named product owned by an engineering team to its source repository and its
-  decentralized SoftwareDeploymentPattern manifest (.draft/sdp.yaml). repository.id and
-  repository.ownerId pin GitHub's permanent numeric repository and owner ids. A product that
-  spans several repositories has one registration per repository, all with the same name.
+  A ProductRegistration advertises the central registration contract for an engineering product
+  or for one module that owns a service definition or a reference architecture. kind defaults to
+  product. A module registration is identified by repository plus sdpManifest.path, the module's
+  own .draft folder. Several registrations may share one repository when those paths differ.
+  repository.id and repository.ownerId pin GitHub's permanent numeric repository and owner ids.
+  A product that spans several repositories has one product registration per repository, all
+  with the same name.
 fieldDescriptions:
   schemaVersion: Use the schema version string supported by this framework release, normally "1.0".
   type: Use product_registration.
@@ -164,10 +185,14 @@ fieldDescriptions:
     to active). Only active syncs. A registration without status is treated as active and
     warns (deprecated); productRegistrations.missingStatus in .draft/workspace.yaml changes
     that. New registrations are written as pending.
-  name: Human-readable name of the registered product.
-  owner: Team and contact responsible for this registered product.
+  kind: >
+    product (default), service_definition, or reference_architecture. A module registration
+    uses service_definition or reference_architecture and syncs only that module's manifest.
+  name: Human-readable name of the registered product or module.
+  owner: Team and contact responsible for this registration.
   catalogStatus: Use stub, incomplete, or complete to describe registration maturity.
   businessContext: Workspace business taxonomy mapping for portfolio and pillar grouping.
   repository: Source repository details including web URL, default branch, and optional permanent GitHub ids.
-  sdpManifest: Location and linkage mode of the product's decentralized SDP manifest (.draft/sdp.yaml).
+  sdpManifest: Location and linkage mode of the product SDP manifest or the module .draft folder.
+  handover: Optional record that this module registration owns a centrally written uid.
 uidPattern: ^[0-9A-HJKMNP-TV-Z]{10}-[0-9A-HJKMNP-TV-Z]{4}$

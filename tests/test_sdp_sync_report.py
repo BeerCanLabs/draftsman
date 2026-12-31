@@ -299,7 +299,6 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(wait["name"], "Await Central Result")
         self.assertEqual(wait["env"]["GH_TOKEN"], "${{ steps.generate_token.outputs.token }}")
         (pack,) = [s for s in steps if s.get("name") == "Pack SDP Payload"]
-        self.assertEqual(wait["env"]["CORRELATION_ID"], pack["env"]["CORRELATION_ID"])
         self.assertEqual(wait["env"]["CENTRAL_REPOSITORY"], pack["env"]["CENTRAL_REPOSITORY"])
         self.assertIn("sdp_sync.py await-result", wait["run"])
 

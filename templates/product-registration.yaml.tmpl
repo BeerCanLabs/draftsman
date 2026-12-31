@@ -1,6 +1,9 @@
 schemaVersion: '1.0'
 uid: ${UID}
 type: product_registration
+# product (default), service_definition, or reference_architecture.
+# A module registration sets kind and sdpManifest.path to the module .draft folder.
+kind: product
 name: ${NAME}
 # The workspace's productRegistrations.newStatus, normally pending until a Draft Admin
 # approves syncing; then active. suspended stops syncs.

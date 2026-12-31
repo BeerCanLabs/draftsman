@@ -18,7 +18,7 @@ timestamp: 2026-11-25T00:00:00-07:00
 DRAFT 1.0 establishes a clean line of demarcation across three content groups:
 
 1. **Product Content (Product Engineering)**: Housed inside individual product repositories (`.draft/sdp.yaml` and `.draft/catalog/`) and registered centrally via `ProductRegistration` objects in `drafting-table`.
-2. **Service Definitions & Infrastructure (Internal Providers)**: Housed centrally in `drafting-table` (`catalog/shared-services/`). Internal platform teams document service definitions (hosts, runtimes, data stores, networks) and technology components here for product teams to consume. The folder name `shared-services` is an alias for the service definitions category.
+2. **Service Definitions & Infrastructure (Internal Providers)**: Housed centrally in `drafting-table` (`catalog/shared-services/`), or synced from the module that owns the definition. Internal platform teams document service definitions (hosts, runtimes, data stores, networks) and technology components for product teams to consume. The folder name `shared-services` is an alias for the service definitions category. A module registration syncs one definition from that module's own `.draft` folder.
 3. **External Provider Hooks (Third-Party SaaS/PaaS)**: Governed under `.draft/providers/` and SaaS/PaaS delivery models.
 
 The product repository is the source of truth for its own content. The central workspace keeps a cached copy, checks it, and publishes it through a pull request. `drafting-table` never holds credentials for product repositories.
@@ -84,7 +84,7 @@ sdpManifest:
   path: .draft/sdp.yaml
 ```
 
-* `repository.url` decides which repository may sync this product. Any common GitHub form works (`https://…`, `.git`, `git@github.com:…`); names compare case-insensitively. Exactly one registration may name a repository.
+* `repository.url` decides which repository may sync. Any common GitHub form works (`https://…`, `.git`, `git@github.com:…`); names compare case-insensitively. A repository has at most one product registration (`kind` absent or `product`). Several module registrations may name the same repository when their `sdpManifest.path` values differ.
 * `repository.defaultBranch` is **required**: only pushes to that branch can sync.
 * `status` is `pending`, `active` or `suspended`. Only an `active` registration syncs: `receive` refuses a `pending` one (registered, not yet approved) and a `suspended` one, and tells the product run why. The Draftsman skill writes `status: pending` for a new registration; the Draft Admin who approves it sets `active`, in the same pull request or right after. A registration without `status` is treated as `active` and warns that the missing field is deprecated. Set `status` per file, so one repository of a product can be suspended without touching its siblings.
 * `repository.id` is GitHub's permanent numeric repository id (the OIDC `repository_id` claim). It is **required** for a GitHub registration: validation fails without it (#518). `receive` rejects a token whose `repository_id` is missing or different, so a repository that was deleted and recreated with the same name cannot sync as this product. A renamed repository still syncs: update `repository.url` to the new name and leave `repository.id` as it was. A registration that was merged before this rule and still omits it keeps matching by name in `receive`, with a warning, but the drafting table's validation fails until it is pinned. Write a positive integer or a decimal digit string with no leading zeros. Look it up with `gh api repos/OWNER/NAME --jq .id`. The receiver never writes this field. Copying the id out of a sync warning would trust whoever sent that sync, so look the id up for the repository you mean to register.
@@ -183,6 +183,20 @@ yamlBranchPrefix: draft-yaml/
 
 **OIDC audience.** The sender asks for a token with audience `draft-sdp-sync:<central owner>/<central name>` (lowercase), and the receiver accepts only that audience, so a token minted for one central workspace cannot be used against another. The receiver verifies the token's RS256 signature against GitHub's published keys (`https://token.actions.githubusercontent.com/.well-known/jwks`) using the Python standard library, and checks the issuer, the audience, the expiry (60 seconds of clock skew allowed), that the token's `repository` is the payload's registered repository, that its `ref` is `refs/heads/<defaultBranch>`, and that its `ref` and `sha` match the payload's. When the registration sets `repository.id` or `repository.ownerId`, the token's `repository_id` or `repository_owner_id` must be that same number (an integer or a decimal digit string). The receiver run needs outbound HTTPS to `token.actions.githubusercontent.com` (GitHub-hosted runners have it).
 
+## Module registrations
+
+A Draft Admin writes a module registration by hand, the same way product registrations are written today. `kind` is `service_definition` or `reference_architecture`. `sdpManifest.path` is the module's own `.draft` folder, for example `modules/example-store/.draft`. The registration is identified by repository plus that path. Each registration has its own owner, status, 65,000-byte payload allowance and cache folder.
+
+A service-definition module syncs only `<path>/definition.yaml`. That file holds exactly one `runtime_service`, `data_store_service`, `network_service` or `host` with `serviceRole: definition` written explicitly. A reference-architecture module syncs only `<path>/reference-architecture.yaml`. Other files in the module `.draft` folder are not synced. The owning repository sets `lifecycleStatus`, including `preferred` (in invest). Sync stores the file as written and never changes that status.
+
+The cache folder is `.draft/external_sdps/<owner>__<name>/<module folder with '/' replaced by '__'>/`. A payload without `modulePath` is the root product sync. `modulePath` that is null or empty is refused. A module path with no matching registration is refused. New modules are not discovered or registered automatically.
+
+The sender workflow checks out the drafting table, plans which active registrations to send, and packs each one. A push sends a module when its manifest changed or was deleted. `workflow_dispatch` sends every active registration whose manifest exists. The 15-minute schedule sends every active registration whose manifest exists and is not yet cached or differs from its cached copy, and never sends delete. If the workflow cannot read the drafting table registrations, it still sends the root product payload when the product workflow would send it, sends no module payload, and then fails with `cannot read the drafting table registrations for <owner>/<name>`.
+
+An explicit module delete removes only that module's cache folder. Without a handover, that delete releases the uid. A refused module payload leaves the previously cached copy in place. A module cache folder that no registration matches is orphaned: it is not loaded, and `team_ci.py orphans` warns without deleting it.
+
+Handover of a centrally written definition to its module is a later change. The registration may already carry `handover.uids` as the shape that change will use.
+
 ## Payload Format
 
 The `client_payload` of the `sdp_updated` event is a `draft-sdp-sync/1` object:
@@ -195,7 +209,8 @@ The `client_payload` of the `sdp_updated` event is a `draft-sdp-sync/1` object:
 | `ref` | The branch ref, `refs/heads/<defaultBranch>` |
 | `action` | `upsert`, or `delete` when `.draft/sdp.yaml` no longer exists |
 | `correlationId` | `<run id>-<run attempt>` of the product run; ties the central outcome back to it |
-| `files` | Map of repository path to file text: `.draft/sdp.yaml` and `.draft/catalog/**/*.yaml` |
+| `files` | Map of repository path to file text: `.draft/sdp.yaml` and `.draft/catalog/**/*.yaml`, or the one module manifest |
+| `modulePath` | Optional. The registered module `.draft` folder. Absent means a root product sync |
 | `oidcToken` | The GitHub Actions OIDC token |
 
 GitHub limits `client_payload` to 10 top-level properties and 64 KB. `pack` refuses a payload over 65,000 bytes; shorten descriptions and notes, or split the product into several registrations.

@@ -149,6 +149,16 @@ def workspace_yaml_roots(workspace_root: Path) -> list[Path]:
     return roots
 
 
+def loaded_yaml_files(workspace_root: Path, root: Path, folder_names: list[str] | None = None) -> list[Path]:
+    import module_sync
+
+    files = discover_yaml_files(root, folder_names)
+    cache = workspace_root / ".draft" / "external_sdps"
+    if cache.exists() and root.resolve() == cache.resolve():
+        return module_sync.filter_loaded_cache_files(files, workspace_root)
+    return files
+
+
 def display_path(path: Path) -> str:
     for root in (REPO_ROOT, Path.cwd()):
         try:
@@ -405,7 +415,7 @@ def load_objects(workspace_root: Path) -> dict[str, dict[str, Any]]:
     workspace_catalog = workspace_root / "catalog"
     for root in workspace_yaml_roots(workspace_root):
         folder_override = catalog_folders if (catalog_folders is not None and root == workspace_catalog) else None
-        for path in discover_yaml_files(root, folder_override):
+        for path in loaded_yaml_files(workspace_root, root, folder_override):
             try:
                 with path.open("r", encoding="utf-8") as handle:
                     docs = list(yaml.safe_load_all(handle))

@@ -1,3 +1,32 @@
+## Unreleased
+
+### Compatibility Impact
+
+- Backward compatible. Existing root product registrations, synced products, and centrally written service definitions keep working. A payload without `modulePath` is still the root product sync. No forced migration.
+
+### Added
+
+- Optional `kind` on `product_registration`: `product` (default), `service_definition`, or `reference_architecture`. A module registration is identified by repository plus `sdpManifest.path`, the module `.draft` folder. Several registrations may share one repository when those paths differ.
+- Module sync packs only `<module>/.draft/definition.yaml` or `<path>/.draft/reference-architecture.yaml`, stores it in its own cache folder, and keeps `deploymentPattern`, setups, requirement satisfactions, `definitionVersion`, changelog, and `lifecycleStatus` as written.
+- The sync payload gains optional `modulePath`. The sender workflow plans product and module payloads on push, `workflow_dispatch`, and a 15-minute schedule.
+- `team_ci.py orphans` warns about a module cache folder that no registration matches. Orphaned folders are not loaded.
+- Optional `handover.uids` on a module registration records the shape a later handover uses. An empty list is a validation error.
+
+### Changed
+
+- A product upsert or delete replaces or removes only that product's `sdp.yaml` and `catalog/` files. Module cache folders in the same repository stay.
+- Receive loads the cache from an open `draft-sync/<owner>__<name>` pull request before applying a payload, so a later module sync keeps an earlier unmerged module, a module delete stays deleted, and a dropped product catalog file stays dropped. A closed leftover sync branch is not loaded.
+- The sender sends each planned payload and waits for its result before sending the next. An oversized module fails that module only.
+- A root product payload for a repository that has only module registrations is refused with `no product registration for <owner>/<name>`.
+
+### Fixed
+
+- A synced definition is treated as a service definition because it declares `serviceRole: definition`. Its cache folder is not a service definitions folder.
+
+### Migration Notes
+
+- No catalog change is required. Existing product registrations need no change. To sync a module, a Draft Admin writes a module registration, the module keeps its manifest in its own `.draft` folder, and the repository installs the updated sync workflow.
+
 ## 1.30.0 - 2026-12-31
 
 ### Compatibility Impact

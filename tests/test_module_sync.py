@@ -1,0 +1,427 @@
+"""Demo 1: each module registers separately and syncs its own service definition."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "framework" / "tools"
+sys.path.insert(0, str(TOOLS))
+sys.path.insert(0, str(ROOT))
+
+import module_sync  # noqa: E402
+import sdp_sync  # noqa: E402
+from tests import sdp_sync_identity as identity  # noqa: E402
+
+FIXTURE = ROOT / "tests" / "fixtures" / "version_change_impact"
+VALIDATE = TOOLS / "validate.py"
+BROWSER = TOOLS / "generate_browser.py"
+DRAFT = TOOLS / "draft.py"
+TEAM_CI = TOOLS / "team_ci.py"
+REPOSITORY = "example/infra-modules"
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+REPO_ID = "123456789"
+OWNER_ID = "987654"
+POSTGRES_UID = "01JEXAMP00-PG01"
+LB_UID = "01JEXAMP00-NS02"
+RA_UID = "01JEXAMP00-RA02"
+
+
+def run_validate(workspace: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(VALIDATE), "--workspace", str(workspace)],
+        capture_output=True, text=True, cwd=str(ROOT),
+    )
+
+
+def run_impact(workspace: Path, uid: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(DRAFT), "impact", uid, "--workspace", str(workspace)],
+        capture_output=True, text=True, cwd=str(ROOT),
+    )
+
+
+def browser_payload(workspace: Path, output: Path) -> dict:
+    result = subprocess.run(
+        [sys.executable, str(BROWSER), "--workspace", str(workspace), "--output", str(output),
+         "--skip-validation", "--skip-user-manual", "--refresh-shell"],
+        capture_output=True, text=True, cwd=str(ROOT),
+    )
+    if result.returncode != 0:
+        raise AssertionError(result.stderr)
+    payload = (output.parent / "assets" / "browser-data.js").read_text(encoding="utf-8")
+    return json.loads(payload[payload.index("{") : payload.rindex("}") + 1])
+
+
+def registration(**fields) -> dict:
+    data = {
+        "schemaVersion": "1.0",
+        "uid": fields.pop("uid"),
+        "type": "product_registration",
+        "name": fields.pop("name"),
+        "status": fields.pop("status", "active"),
+        "catalogStatus": "complete",
+        "owner": {"team": fields.pop("team", "platform-team")},
+        "repository": {
+            "provider": "github",
+            "url": f"https://github.com/{REPOSITORY}",
+            "defaultBranch": "main",
+            "id": REPO_ID,
+            "ownerId": OWNER_ID,
+        },
+    }
+    data.update(fields)
+    return data
+
+
+class ModuleSyncTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.table = self.root / "table"
+        self.repo = self.root / "modules"
+        shutil.copytree(FIXTURE, self.table)
+        self.definition = yaml.safe_load(
+            (self.table / "catalog/shared-services/data-store-services/data-store-service-postgresql-database.yaml")
+            .read_text(encoding="utf-8")
+        )
+        self.definition["name"] = "Example Database"
+        (self.table / "catalog/shared-services/data-store-services/data-store-service-postgresql-database.yaml").unlink()
+        self.write_module("modules/postgres/.draft/definition.yaml", self.definition)
+        load_balancer = yaml.safe_load(
+            (FIXTURE / "catalog/shared-services/network-services/network-service-example-load-balancer.yaml")
+            .read_text(encoding="utf-8")
+        )
+        load_balancer["uid"] = LB_UID
+        load_balancer["name"] = "Example module load balancer"
+        self.write_module("modules/load-balancer/.draft/definition.yaml", load_balancer)
+        self.write_module("modules/cache/.draft/definition.yaml", {
+            "schemaVersion": "1.0",
+            "uid": "01JEXAMP00-PG99",
+            "type": "data_store_service",
+            "name": "Example Cache",
+            "deliveryModel": "self-managed",
+            "serviceRole": "definition",
+            "catalogStatus": "incomplete",
+        })
+        self.write_registration("product-reg-infra-modules-postgres.yaml", registration(
+            uid="01JEXAMP00-MR01", name="Example database module", kind="service_definition",
+            sdpManifest={"mode": "git", "path": "modules/postgres/.draft"},
+        ))
+        self.write_registration("product-reg-infra-modules-load-balancer.yaml", registration(
+            uid="01JEXAMP00-MR02", name="Example load balancer module", kind="service_definition",
+            sdpManifest={"mode": "git", "path": "modules/load-balancer/.draft"},
+        ))
+
+    def write_module(self, relative: str, data: dict) -> None:
+        path = self.repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+    def write_registration(self, name: str, data: dict) -> None:
+        path = self.table / "catalog/engineering/product-registrations" / name
+        path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+    def receive(self, payload: dict) -> sdp_sync.Result:
+        return identity.receive(
+            self.table, payload, repository_id=REPO_ID, repository_owner_id=OWNER_ID,
+        )
+
+    def pack_module(self, module_path: str, kind: str = "service_definition", action: str | None = None) -> dict:
+        return sdp_sync.pack(
+            self.repo, REPOSITORY, COMMIT, "refs/heads/main",
+            correlation_id="run-1-" + module_sync.cache_folder_name(module_path),
+            module_path=module_path, kind=kind, action=action,
+        )
+
+    def cache(self, folder: str) -> Path:
+        return self.table / ".draft/external_sdps/example__infra-modules" / folder
+
+    def test_two_modules_sync_separately_and_keep_v130_fields(self) -> None:
+        first = self.receive(self.pack_module("modules/postgres/.draft"))
+        second = self.receive(self.pack_module("modules/load-balancer/.draft"))
+        self.assertEqual(first.status, "accepted", first.message)
+        self.assertEqual(second.status, "accepted", second.message)
+        stored = self.cache("modules__postgres") / "definition.yaml"
+        original = (self.repo / "modules/postgres/.draft/definition.yaml").read_text(encoding="utf-8")
+        self.assertEqual(stored.read_text(encoding="utf-8"), original)
+        self.assertTrue((self.cache("modules__load-balancer") / "definition.yaml").is_file())
+        self.assertFalse((self.cache("modules__cache")).exists())
+        loaded = yaml.safe_load(stored.read_text(encoding="utf-8"))
+        self.assertEqual(loaded["definitionVersion"], self.definition["definitionVersion"])
+        self.assertEqual(loaded["lifecycleStatus"], self.definition["lifecycleStatus"])
+        self.assertEqual([item["id"] for item in loaded["setups"]], ["single-zone", "multi-az"])
+        self.assertEqual(loaded["changelog"][1]["summary"], "Added the multi-az setup")
+        self.assertIn("deploymentPattern", loaded)
+        preferred = dict(self.definition)
+        preferred["lifecycleStatus"] = "preferred"
+        self.write_module("modules/postgres/.draft/definition.yaml", preferred)
+        stored_preferred = self.receive(self.pack_module("modules/postgres/.draft"))
+        self.assertEqual(stored_preferred.status, "accepted", stored_preferred.message)
+        self.assertEqual(
+            yaml.safe_load((self.cache("modules__postgres") / "definition.yaml").read_text(encoding="utf-8"))["lifecycleStatus"],
+            "preferred",
+        )
+        self.write_module("modules/postgres/.draft/definition.yaml", self.definition)
+        self.assertEqual(self.receive(self.pack_module("modules/postgres/.draft")).status, "accepted")
+        result = run_validate(self.table)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        page = next(item for item in browser_payload(self.table, self.root / "site")["objects"] if item["uid"] == POSTGRES_UID)
+        self.assertEqual(page["definitionVersion"], self.definition["definitionVersion"])
+        self.assertEqual([item["name"] for item in page["definitionPage"]["setups"]], ["Single-zone", "Multi-AZ"])
+        self.assertEqual(page["definitionPage"]["changelog"][0]["version"], self.definition["definitionVersion"])
+
+        impact = run_impact(self.table, POSTGRES_UID)
+        self.assertEqual(impact.returncode, 0, impact.stdout + impact.stderr)
+        self.assertIn("example/orders", impact.stdout)
+        self.assertIn("2.3.0", impact.stdout)
+        self.assertIn("multi-az", impact.stdout)
+
+    def test_refusals_leave_the_previous_copy(self) -> None:
+        self.assertEqual(self.receive(self.pack_module("modules/postgres/.draft")).status, "accepted")
+        previous = (self.cache("modules__postgres") / "definition.yaml").read_text(encoding="utf-8")
+
+        unregistered = self.pack_module("modules/cache/.draft")
+        refused = self.receive(unregistered)
+        self.assertEqual(refused.status, "rejected")
+        self.assertIn("no registration for example/infra-modules modulePath modules/cache/.draft", refused.message)
+
+        bad = dict(self.definition)
+        bad.pop("serviceRole")
+        self.write_module("modules/postgres/.draft/definition.yaml", bad)
+        refused = self.receive(self.pack_module("modules/postgres/.draft"))
+        self.assertIn("must declare serviceRole: definition", refused.message)
+        self.assertEqual((self.cache("modules__postgres") / "definition.yaml").read_text(encoding="utf-8"), previous)
+
+        (self.repo / "modules/postgres/.draft/definition.yaml").write_text("- type: data_store_service\n", encoding="utf-8")
+        refused = self.receive(self.pack_module("modules/postgres/.draft"))
+        self.assertIn("must hold exactly one service definition", refused.message)
+
+        missing_uid = dict(self.definition)
+        missing_uid.pop("uid")
+        self.write_module("modules/postgres/.draft/definition.yaml", missing_uid)
+        refused = self.receive(self.pack_module("modules/postgres/.draft"))
+        self.assertIn("uid is required", refused.message)
+
+        payload = self.pack_module("modules/postgres/.draft")
+        payload["files"] = {"definition.yaml": previous}
+        refused = self.receive(payload)
+        self.assertIn("expected modules/postgres/.draft/definition.yaml", refused.message)
+
+        payload = self.pack_module("modules/postgres/.draft")
+        payload["modulePath"] = None
+        refused = self.receive(payload)
+        self.assertIn("modulePath must be a non-empty string", refused.message)
+        payload["modulePath"] = ""
+        refused = self.receive(payload)
+        self.assertIn("modulePath must be a non-empty string", refused.message)
+
+        self.write_module("modules/postgres/.draft/definition.yaml", self.definition)
+        (self.table / "catalog/shared-services/data-store-services").mkdir(parents=True, exist_ok=True)
+        (self.table / "catalog/shared-services/data-store-services/central.yaml").write_text(
+            yaml.safe_dump(self.definition, sort_keys=False), encoding="utf-8"
+        )
+        refused = self.receive(self.pack_module("modules/postgres/.draft"))
+        self.assertIn("already owned by the central catalog", refused.message)
+        self.assertEqual((self.cache("modules__postgres") / "definition.yaml").read_text(encoding="utf-8"), previous)
+
+    def test_delete_removes_only_that_module_and_releases_the_uid(self) -> None:
+        self.assertEqual(self.receive(self.pack_module("modules/postgres/.draft")).status, "accepted")
+        self.assertEqual(self.receive(self.pack_module("modules/load-balancer/.draft")).status, "accepted")
+        (self.repo / "modules/load-balancer/.draft/definition.yaml").unlink()
+        deleted = self.receive(self.pack_module("modules/load-balancer/.draft", action="delete"))
+        self.assertEqual(deleted.status, "accepted", deleted.message)
+        self.assertFalse(self.cache("modules__load-balancer").exists())
+        self.assertTrue((self.cache("modules__postgres") / "definition.yaml").is_file())
+
+    def test_root_payload_without_product_registration_is_refused(self) -> None:
+        payload = {
+            "format": sdp_sync.PAYLOAD_FORMAT,
+            "repository": REPOSITORY,
+            "commit": COMMIT,
+            "ref": "refs/heads/main",
+            "action": "upsert",
+            "correlationId": "run-1",
+            "files": {".draft/sdp.yaml": "type: software_deployment_pattern\nuid: 01JEXAMP00-SD99\nname: x\n"},
+        }
+        refused = self.receive(payload)
+        self.assertEqual(refused.status, "rejected")
+        self.assertIn("no product registration for example/infra-modules", refused.message)
+
+    def test_product_sync_does_not_touch_module_folders(self) -> None:
+        self.assertEqual(self.receive(self.pack_module("modules/postgres/.draft")).status, "accepted")
+        product = self.root / "product"
+        shutil.copytree(ROOT / "tests/fixtures/sdp_sync/product_repo", product)
+        # reuse the existing product fixture against its own table registration, after modules exist
+        central = self.root / "central"
+        shutil.copytree(ROOT / "tests/fixtures/sdp_sync/central_workspace", central)
+        module_dir = central / ".draft/external_sdps/example-org__absence-service/modules__postgres"
+        module_dir.mkdir(parents=True)
+        (module_dir / "definition.yaml").write_text("kept: true\n", encoding="utf-8")
+        packed = sdp_sync.pack(product, "example-org/absence-service", COMMIT, "refs/heads/main", correlation_id="run-1")
+        result = identity.receive(central, packed)
+        self.assertEqual(result.status, "accepted", result.message)
+        self.assertTrue((module_dir / "definition.yaml").is_file())
+        self.assertTrue((central / ".draft/external_sdps/example-org__absence-service/sdp.yaml").is_file())
+
+    def test_reference_architecture_syncs_from_its_own_file(self) -> None:
+        self.write_module("architectures/edge/.draft/reference-architecture.yaml", {
+            "schemaVersion": "1.0",
+            "uid": RA_UID,
+            "type": "reference_architecture",
+            "name": "Example Edge",
+            "catalogStatus": "incomplete",
+            "lifecycleStatus": "candidate",
+        })
+        self.write_registration("product-reg-infra-modules-edge.yaml", registration(
+            uid="01JEXAMP00-MR03", name="Example edge architecture", kind="reference_architecture",
+            sdpManifest={"mode": "git", "path": "architectures/edge/.draft"},
+        ))
+        result = self.receive(self.pack_module("architectures/edge/.draft", kind="reference_architecture"))
+        self.assertEqual(result.status, "accepted", result.message)
+        stored = self.cache("architectures__edge") / "reference-architecture.yaml"
+        self.assertTrue(stored.is_file())
+        objects = browser_payload(self.table, self.root / "ra-site")["objects"]
+        found = next(item for item in objects if item["uid"] == RA_UID)
+        self.assertEqual(found["type"], "reference_architecture")
+
+    def test_registration_validation_errors(self) -> None:
+        self.write_registration("dup.yaml", registration(
+            uid="01JEXAMP00-MR04", name="Duplicate path", kind="service_definition",
+            sdpManifest={"mode": "git", "path": "modules/postgres/.draft"},
+        ))
+        result = run_validate(self.table)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("share repository example/infra-modules and sdpManifest.path modules/postgres/.draft", result.stdout)
+
+        (self.table / "catalog/engineering/product-registrations/dup.yaml").unlink()
+        self.write_registration("missing.yaml", registration(
+            uid="01JEXAMP00-MR05", name="Missing path", kind="service_definition",
+        ))
+        result = run_validate(self.table)
+        self.assertIn("kind service_definition requires sdpManifest.path, the module .draft folder", result.stdout)
+
+        (self.table / "catalog/engineering/product-registrations/missing.yaml").unlink()
+        self.write_registration("catalog-path.yaml", registration(
+            uid="01JEXAMP00-MR06", name="Catalog path", kind="service_definition",
+            sdpManifest={"mode": "git", "path": "catalog/.draft"},
+        ))
+        result = run_validate(self.table)
+        self.assertIn("must not start with catalog", result.stdout)
+
+        (self.table / "catalog/engineering/product-registrations/catalog-path.yaml").unlink()
+        self.write_registration("handover.yaml", registration(
+            uid="01JEXAMP00-MR07", name="Empty handover", kind="service_definition",
+            sdpManifest={"mode": "git", "path": "modules/other/.draft"},
+            handover={"uids": []},
+        ))
+        result = run_validate(self.table)
+        self.assertIn("handover.uids must list exactly one uid", result.stdout)
+
+    def test_cache_folder_names_and_collisions(self) -> None:
+        self.assertEqual(module_sync.cache_folder_name("modules/data-postgres/.draft"), "modules__data-postgres")
+        self.assertEqual(module_sync.cache_folder_name("modules/data/postgres/.draft"), "modules__data__postgres")
+        self.write_registration("a.yaml", registration(
+            uid="01JEXAMP00-MR08", name="Hyphen path", kind="service_definition",
+            sdpManifest={"mode": "git", "path": "modules/data__postgres/.draft"},
+        ))
+        self.write_registration("b.yaml", registration(
+            uid="01JEXAMP00-MR09", name="Slash path", kind="service_definition",
+            sdpManifest={"mode": "git", "path": "modules/data/postgres/.draft"},
+        ))
+        result = run_validate(self.table)
+        self.assertIn("same cache folder name modules__data__postgres", result.stdout)
+
+    def test_plan_push_schedule_dispatch_and_unreadable_table(self) -> None:
+        self.assertEqual(self.receive(self.pack_module("modules/postgres/.draft")).status, "accepted")
+        plan = sdp_sync.plan_sync(
+            self.repo, REPOSITORY, self.table, "push",
+            ["modules/postgres/.draft/definition.yaml"],
+        )
+        self.assertEqual([item["modulePath"] for item in plan["payloads"]], ["modules/postgres/.draft"])
+
+        plan = sdp_sync.plan_sync(self.repo, REPOSITORY, self.table, "push", ["modules/postgres/main.tf"])
+        self.assertEqual(plan["payloads"], [])
+
+        plan = sdp_sync.plan_sync(self.repo, REPOSITORY, self.table, "dispatch", [])
+        paths = {item.get("modulePath") for item in plan["payloads"]}
+        self.assertEqual(paths, {"modules/postgres/.draft", "modules/load-balancer/.draft"})
+
+        plan = sdp_sync.plan_sync(self.repo, REPOSITORY, self.table, "schedule", [])
+        paths = {item.get("modulePath") for item in plan["payloads"]}
+        self.assertIn("modules/load-balancer/.draft", paths)
+        self.assertNotIn("modules/postgres/.draft", paths)
+
+        (self.repo / "modules/load-balancer/.draft/definition.yaml").unlink()
+        plan = sdp_sync.plan_sync(self.repo, REPOSITORY, self.table, "schedule", [])
+        self.assertEqual(plan["payloads"], [])
+
+        plan = sdp_sync.plan_sync(
+            self.repo, REPOSITORY, self.table, "push",
+            ["modules/load-balancer/.draft/definition.yaml"],
+        )
+        self.assertEqual(plan["payloads"][0]["action"], "delete")
+
+        plan = sdp_sync.plan_sync(self.repo, REPOSITORY, None, "push", [".draft/sdp.yaml"])
+        self.assertFalse(plan["registrationsReadable"])
+        self.assertEqual(plan["failAfter"], "cannot read the drafting table registrations for example/infra-modules")
+        self.assertTrue(all(item["kind"] == "product" for item in plan["payloads"]))
+
+    def test_pending_registration_is_skipped_and_refused(self) -> None:
+        self.write_registration("product-reg-infra-modules-postgres.yaml", registration(
+            uid="01JEXAMP00-MR01", name="Example database module", kind="service_definition",
+            status="pending",
+            sdpManifest={"mode": "git", "path": "modules/postgres/.draft"},
+        ))
+        plan = sdp_sync.plan_sync(self.repo, REPOSITORY, self.table, "dispatch", [])
+        self.assertNotIn("modules/postgres/.draft", {item.get("modulePath") for item in plan["payloads"]})
+        refused = self.receive(self.pack_module("modules/postgres/.draft"))
+        self.assertIn("pending", refused.message)
+
+    def test_payload_size_allowance_is_per_module(self) -> None:
+        payload = identity.sign(self.pack_module("modules/postgres/.draft"), repository_id=REPO_ID, repository_owner_id=OWNER_ID)
+        size = len(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+        self.assertLessEqual(size, 65_000)
+        huge = dict(self.definition)
+        huge["description"] = "x" * 70_000
+        self.write_module("modules/postgres/.draft/definition.yaml", huge)
+        with self.assertRaisesRegex(sdp_sync.SyncError, "at most 65000"):
+            self.pack_module("modules/postgres/.draft")
+        other = self.pack_module("modules/load-balancer/.draft")
+        self.assertEqual(other["modulePath"], "modules/load-balancer/.draft")
+
+    def test_orphaned_cache_is_not_loaded_and_team_ci_warns(self) -> None:
+        self.assertEqual(self.receive(self.pack_module("modules/postgres/.draft")).status, "accepted")
+        (self.table / "catalog/engineering/product-registrations/product-reg-infra-modules-postgres.yaml").unlink()
+        result = run_validate(self.table)
+        self.assertIn("WARNING orphaned module cache .draft/external_sdps/example__infra-modules/modules__postgres has no registration", result.stdout)
+        impact = run_impact(self.table, POSTGRES_UID)
+        self.assertNotEqual(impact.returncode, 0)
+        warned = subprocess.run(
+            [sys.executable, str(TEAM_CI), "orphans", "--workspace", str(self.table)],
+            capture_output=True, text=True, cwd=str(ROOT),
+        )
+        self.assertEqual(warned.returncode, 0, warned.stderr)
+        self.assertIn("WARNING orphaned module cache .draft/external_sdps/example__infra-modules/modules__postgres has no registration", warned.stdout)
+        self.assertTrue((self.cache("modules__postgres") / "definition.yaml").is_file())
+
+    def test_existing_product_sync_tests_still_describe_root_sync(self) -> None:
+        packed = sdp_sync.pack(
+            ROOT / "tests/fixtures/sdp_sync/product_repo",
+            "example-org/absence-service", COMMIT, "refs/heads/main", correlation_id="run-1",
+        )
+        self.assertNotIn("modulePath", packed)
+        self.assertIn(".draft/sdp.yaml", packed["files"])
+
+
+if __name__ == "__main__":
+    unittest.main()

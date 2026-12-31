@@ -182,7 +182,12 @@ def preview(repo_root: Path, repository: str, table: Path, commit: str = "0" * 4
             return {"status": "rejected", "message": str(exc), "validation": ""}
         folder = workspace / sdp_sync.CACHE_ROOT / sdp_sync.product_slug(repository)
         if folder.exists():
-            shutil.rmtree(folder)
+            for child in list(folder.iterdir()):
+                if child.name in ("sdp.yaml", "catalog"):
+                    if child.is_dir():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink()
         for path, text in payload["files"].items():
             target = folder / Path(*sdp_sync.cache_path(path).parts)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -310,8 +315,20 @@ def main(argv: Optional[List[str]] = None, run: Run = default_run) -> int:
     v.add_argument("--table", type=Path, required=True, help="a checkout of the drafting table (only copied)")
     v.add_argument("--commit", default="0" * 40)
     v.add_argument("--summary")
+    o = sub.add_parser("orphans", help="warn about module cache folders that no registration matches")
+    o.add_argument("--workspace", type=Path, default=Path("."))
+    o.add_argument("--summary")
     args = parser.parse_args(argv)
     try:
+        if args.command == "orphans":
+            import module_sync
+            warnings = []
+            for folder in module_sync.orphaned_module_cache_dirs(args.workspace):
+                text = f"WARNING orphaned module cache {folder.relative_to(args.workspace).as_posix()} has no registration"
+                warnings.append(text)
+                print(text)
+            _append(args.summary, "## DRAFT orphaned module caches\n\n" + ("\n".join(warnings) or "None.") + "\n")
+            return 0
         if args.command == "preview":
             result = preview(args.repo_root, args.repository, args.table, args.commit, run)
             print(result["message"])

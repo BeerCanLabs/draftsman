@@ -80,7 +80,12 @@ def load_catalog(workspace_root: Path) -> dict[str, dict[str, Any]]:
     catalog: dict[str, dict[str, Any]] = {}
     seen: set[Path] = set()
     for root in workspace_yaml_roots(workspace_root):
-        for path in discover_yaml_files(root):
+        files = discover_yaml_files(root)
+        cache = workspace_root / ".draft" / "external_sdps"
+        if cache.exists() and root.resolve() == cache.resolve():
+            import module_sync
+            files = module_sync.filter_loaded_cache_files(files, workspace_root)
+        for path in files:
             resolved = path.resolve()
             if resolved in seen:
                 continue

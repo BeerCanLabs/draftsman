@@ -31,3 +31,6 @@ jobs:
 
       - name: Validate Workspace
         run: python3 .draft/framework/tools/validate.py --workspace .
+
+      - name: Warn about orphaned module caches
+        run: python3 .draft/framework/tools/team_ci.py orphans --workspace .
