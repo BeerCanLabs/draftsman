@@ -1071,6 +1071,65 @@ module.main()
         self.assertIn("modules/postgres/.draft/definition.yaml", previewed["files"])
         self.assertIn("modules/load-balancer/.draft/definition.yaml", previewed["files"])
 
+    def test_preview_all_registrations_skips_inactive_registrations(self) -> None:
+        broken = dict(self.definition)
+        broken["uid"] = "not-a-uid"
+        self.write_module("modules/cache/.draft/definition.yaml", broken)
+        self.write_registration("product-reg-infra-modules-cache.yaml", registration(
+            uid="01JEXAMP00-MR03", name="Example cache module", kind="service_definition",
+            status="suspended",
+            sdpManifest={"mode": "git", "path": "modules/cache/.draft"},
+        ))
+        previewed = team_ci.preview_all_registrations(self.repo, REPOSITORY, self.table)
+        self.assertEqual(previewed["status"], "valid", previewed.get("validation") or previewed["message"])
+        self.assertNotIn("modules/cache/.draft/definition.yaml", previewed["files"])
+        self.assertIn("modules/postgres/.draft/definition.yaml", previewed["files"])
+        self.assertIn("modules/load-balancer/.draft/definition.yaml", previewed["files"])
+
+    def test_preview_all_registrations_rejects_when_none_are_active(self) -> None:
+        for name in (
+            "product-reg-infra-modules-postgres.yaml",
+            "product-reg-infra-modules-load-balancer.yaml",
+        ):
+            path = self.table / "catalog/engineering/product-registrations" / name
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            data["status"] = "suspended"
+            path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        previewed = team_ci.preview_all_registrations(self.repo, REPOSITORY, self.table)
+        self.assertEqual(previewed["status"], "rejected")
+        self.assertIn("no active registration", previewed["message"])
+        code = team_ci.main([
+            "preview", "--all-registrations", "--repo-root", str(self.repo),
+            "--repository", REPOSITORY, "--table", str(self.table),
+        ])
+        self.assertEqual(code, 1)
+
+    def test_preview_all_registrations_includes_nested_module_paths(self) -> None:
+        nested = dict(self.definition)
+        nested["uid"] = "01JEXAMP00-ST01"
+        nested["name"] = "Example nested store"
+        self.write_module("teams/platform/modules/store/.draft/definition.yaml", nested)
+        self.write_registration("product-reg-infra-modules-store.yaml", registration(
+            uid="01JEXAMP00-MR04", name="Example nested store module", kind="service_definition",
+            sdpManifest={"mode": "git", "path": "teams/platform/modules/store/.draft"},
+        ))
+        previewed = team_ci.preview_all_registrations(self.repo, REPOSITORY, self.table)
+        self.assertEqual(previewed["status"], "valid", previewed.get("validation") or previewed["message"])
+        self.assertIn("teams/platform/modules/store/.draft/definition.yaml", previewed["files"])
+        self.assertIn("modules/postgres/.draft/definition.yaml", previewed["files"])
+        self.assertIn("modules/load-balancer/.draft/definition.yaml", previewed["files"])
+
+    def test_one_failing_registration_fails_the_whole_preview(self) -> None:
+        broken = yaml.safe_load(
+            (self.repo / "modules/load-balancer/.draft/definition.yaml").read_text(encoding="utf-8")
+        )
+        broken.pop("serviceRole")
+        self.write_module("modules/load-balancer/.draft/definition.yaml", broken)
+        previewed = team_ci.preview_all_registrations(self.repo, REPOSITORY, self.table)
+        self.assertEqual(previewed["status"], "rejected")
+        self.assertIn("must declare serviceRole: definition", previewed["message"])
+        self.assertIn("modules/load-balancer/.draft/definition.yaml", previewed["message"])
+
     def test_preview_all_registrations_covers_a_product_and_its_modules(self) -> None:
         product = {
             "schemaVersion": "1.0",
