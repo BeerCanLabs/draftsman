@@ -6057,7 +6057,6 @@ def main(argv: list[str] | None = None) -> int:
                 warnings,
                 workspace_config=exposure_role_context.get("workspace_config") or {},
                 workspace_root=workspace_root,
-                service_role_fn=service_role,
             )
         if obj.get("type") == "reference_architecture":
             validate_ra(

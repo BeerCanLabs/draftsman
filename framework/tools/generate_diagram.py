@@ -4299,10 +4299,24 @@ def _render_definition(args: argparse.Namespace) -> int:
     import deployment_pattern
 
     catalog = load_objects(args.workspace)
+    workspace_config: dict = {}
+    config_path = args.workspace / ".draft" / "workspace.yaml"
+    if config_path.exists():
+        try:
+            loaded = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+            if isinstance(loaded, dict):
+                workspace_config = loaded
+        except Exception:
+            workspace_config = {}
     wanted = args.definition.strip().lower()
     matches = [
         obj for obj in catalog.values()
-        if obj.get("type") in deployment_pattern.DEFINITION_TYPES
+        if deployment_pattern.is_definition_object(
+            obj,
+            path=Path(str(obj["_source"])) if obj.get("_source") else None,
+            workspace_config=workspace_config,
+            workspace_root=args.workspace,
+        )
         and wanted in {
             str(obj.get("uid") or "").lower(),
             str(obj.get("name") or "").lower(),
@@ -4316,7 +4330,8 @@ def _render_definition(args: argparse.Namespace) -> int:
     page = deployment_pattern.render_definition_diagram_page(
         obj,
         catalog,
-        path=Path(str(obj.get("_source") or "")),
+        path=Path(str(obj["_source"])) if obj.get("_source") else None,
+        workspace_config=workspace_config,
         workspace_root=args.workspace,
     )
     stem = re.sub(r"[^a-z0-9]+", "-", str(obj.get("name") or obj.get("uid")).lower()).strip("-")

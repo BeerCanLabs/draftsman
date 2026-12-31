@@ -511,6 +511,77 @@ class PatternAndSetupsTests(unittest.TestCase):
         browser_js = (REPO_ROOT / "framework" / "browser" / "draft-browser.js").read_text(encoding="utf-8")
         self.assertIn("<h3>Requirements satisfied</h3>", browser_js)
 
+    def test_inferred_definition_in_default_folder_accepts_pattern_fields(self) -> None:
+        data = self.load_postgres()
+        data.pop("serviceRole", None)
+        self.write_postgres(data)
+        result = run_validate(self.workspace)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("allowed only on a service definition", result.stdout)
+
+        browser = self.render_browser(self.workspace)
+        postgres = next(item for item in browser["objects"] if item["uid"] == "01JEXAMP00-PG01")
+        self.assertIsNotNone(postgres["definitionPage"])
+        self.assertEqual(postgres["definitionVersion"], "2.3.0")
+
+        legacy = self.workspace / "catalog" / "shared-services" / "data-store-services" / "data-store-service-legacy-configurations.yaml"
+        legacy_data = yaml.safe_load(legacy.read_text(encoding="utf-8"))
+        legacy_data.pop("serviceRole", None)
+        legacy.write_text(yaml.safe_dump(legacy_data, sort_keys=False), encoding="utf-8")
+        warned = run_validate(self.workspace)
+        self.assertIn("WARNING deprecated field deploymentConfigurations on 01JEXAMP00-PG04: use setups", warned.stdout)
+
+    def test_inferred_definition_in_configured_service_definitions_folder(self) -> None:
+        workspace_yaml = self.workspace / ".draft" / "workspace.yaml"
+        config = yaml.safe_load(workspace_yaml.read_text(encoding="utf-8"))
+        config["paths"] = {"serviceDefinitionsFolder": "catalog/platform-services"}
+        workspace_yaml.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+
+        source = self.postgres_path()
+        data = yaml.safe_load(source.read_text(encoding="utf-8"))
+        data.pop("serviceRole", None)
+        target_dir = self.workspace / "catalog" / "platform-services" / "data-store-services"
+        target_dir.mkdir(parents=True)
+        target = target_dir / source.name
+        target.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        source.unlink()
+
+        result = run_validate(self.workspace)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        browser = self.render_browser(self.workspace)
+        postgres = next(item for item in browser["objects"] if item["uid"] == "01JEXAMP00-PG01")
+        self.assertIsNotNone(postgres["definitionPage"])
+        self.assertIn("Host kind: container", postgres["definitionPage"]["basePatternHtml"])
+
+    def test_inferred_instance_is_not_a_definition(self) -> None:
+        result = run_validate(FIXTURE)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("deprecated field deploymentConfigurations on 01JEXAMP00-PG07", result.stdout)
+
+        browser = self.render_browser(FIXTURE)
+        inferred = next(item for item in browser["objects"] if item["uid"] == "01JEXAMP00-PG07")
+        self.assertIsNone(inferred["definitionPage"])
+
+        diagram = Path(self._tmp.name) / "instance.html"
+        rendered = subprocess.run(
+            [
+                sys.executable,
+                str(DIAGRAM),
+                "--workspace",
+                str(FIXTURE),
+                "--definition",
+                "PostgreSQL inferred instance",
+                "--output",
+                str(diagram),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        self.assertNotEqual(rendered.returncode, 0)
+        self.assertIn("expected one service definition", rendered.stderr)
+        self.assertFalse(diagram.exists())
+
     def test_generate_diagram_writes_base_and_setup_diagrams(self) -> None:
         output = Path(self._tmp.name) / "postgres.html"
         result = subprocess.run(

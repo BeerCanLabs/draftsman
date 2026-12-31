@@ -963,6 +963,15 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
     workspace_requirements = load_workspace_requirements(workspace_root)
     active_group_ids = set(workspace_requirements.get("activeRequirementGroups") or [])
     require_disposition = workspace_requirements.get("requireActiveRequirementGroupDisposition") is True
+    workspace_config: dict[str, Any] = {}
+    workspace_config_path = workspace_root / ".draft" / "workspace.yaml"
+    if workspace_config_path.exists():
+        try:
+            loaded_config = yaml.safe_load(workspace_config_path.read_text(encoding="utf-8")) or {}
+            if isinstance(loaded_config, dict):
+                workspace_config = loaded_config
+        except Exception:
+            workspace_config = {}
     requirement_groups = {
         uid: item for uid, item in registry.items() if item.get("type") == "requirement_group"
     }
@@ -1103,6 +1112,7 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                 and deployment_pattern.is_definition_object(
                     obj,
                     path=Path(str(obj["_source"])) if obj.get("_source") else None,
+                    workspace_config=workspace_config,
                     workspace_root=workspace_root,
                 )
                 else "",
@@ -1113,6 +1123,7 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                     active_group_ids,
                     require_disposition,
                     path=Path(str(obj["_source"])) if obj.get("_source") else None,
+                    workspace_config=workspace_config,
                     workspace_root=workspace_root,
                 )
                 if obj.get("type") in deployment_pattern.DEFINITION_TYPES

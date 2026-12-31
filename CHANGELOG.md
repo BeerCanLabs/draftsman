@@ -22,6 +22,7 @@
 - An invalid base `deploymentPattern` is not drawn; the definition page and `generate_diagram.py --definition` show `Deployment pattern cannot be drawn: see validation errors`.
 - Structured `removesMembers` matches a member's effective role, including a role inherited from `internalComponents`. `patternVariants[].configuration` is rejected whenever it is present.
 - A variant error stays on that setup's panel and does not hide the base pattern. Definition pages are built only for definitions, including when instance role is inferred from location. A definition with neither `deploymentPattern` nor `setups` shows its Requirements satisfied table without an empty pattern diagram.
+- Whether an object is a definition is decided in one place: declared `serviceRole`, then workspace definition folders, then the default `shared-services` and `service-definitions` folders.
 
 ### Migration Notes
 

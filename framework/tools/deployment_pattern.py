@@ -144,6 +144,44 @@ def changelog_date_text(value: Any) -> str:
     return str(value or "")
 
 
+DEFAULT_DEFINITION_FOLDER_NAMES = ("shared-services", "service-definitions")
+
+
+def configured_definition_folders(workspace_config: dict[str, Any] | None) -> tuple[list[str], bool]:
+    """Return configured definition folders and whether workspace paths named them."""
+    paths = (workspace_config or {}).get("paths")
+    if not isinstance(paths, dict):
+        return [], False
+    explicit = paths.get("serviceDefinitionsFolder")
+    if isinstance(explicit, str) and explicit.strip():
+        return [explicit.strip().strip("/")], True
+    folders = paths.get("catalogFolders")
+    if isinstance(folders, list):
+        named = [
+            str(folder).strip().strip("/")
+            for folder in folders
+            if str(folder).strip().strip("/").split("/")[-1] == "shared-services"
+        ]
+        return named, True
+    return [], False
+
+
+def path_in_folder(path: Path, folder: str, workspace_root: Path | None) -> bool:
+    parts = Path(folder).parts
+    if not parts:
+        return False
+    source = Path(path)
+    if workspace_root is not None:
+        try:
+            resolved = source if source.is_absolute() else (Path.cwd() / source)
+            rel = resolved.resolve().relative_to(workspace_root.resolve()).parts
+            if rel[: len(parts)] == parts or (rel[:1] == ("catalog",) and rel[1 : 1 + len(parts)] == parts):
+                return True
+        except ValueError:
+            pass
+    return any(source.parts[index : index + len(parts)] == parts for index in range(len(source.parts)))
+
+
 def effective_service_role(
     obj: dict[str, Any],
     path: Path | None,
@@ -151,16 +189,30 @@ def effective_service_role(
     workspace_root: Path | None,
     service_role_fn: Any = None,
 ) -> str:
+    """Return definition or instance for pattern, setup, and version fields.
+
+    Declared serviceRole wins. Otherwise workspace paths decide, then the
+    default shared-services and service-definitions folders.
+    """
+    del service_role_fn
     declared = obj.get("serviceRole")
     if declared in ("definition", "instance"):
         return str(declared)
-    if service_role_fn is not None:
-        return str(service_role_fn(obj, path, workspace_config, workspace_root))
+    if path is None:
+        path = object_source_path(obj)
     if path is None:
         return "instance"
-    parts = Path(path).parts
-    if "shared-services" in parts or "service-definitions" in parts:
-        return "definition"
+    folders, configured = configured_definition_folders(workspace_config)
+    if configured:
+        for folder in folders:
+            if path_in_folder(Path(path), folder, workspace_root):
+                return "definition"
+        return "instance"
+    for name in DEFAULT_DEFINITION_FOLDER_NAMES:
+        if path_in_folder(Path(path), f"catalog/{name}", workspace_root) or path_in_folder(Path(path), name, workspace_root):
+            return "definition"
+        if name in Path(path).parts:
+            return "definition"
     return "instance"
 
 
@@ -186,15 +238,7 @@ def resolved_service_role(
 ) -> str:
     if role in ("definition", "instance"):
         return str(role)
-    declared = obj.get("serviceRole")
-    if declared in ("definition", "instance"):
-        return str(declared)
-    use_path = path or object_source_path(obj)
-    if use_path is None:
-        # Shared-services catalogs often omit serviceRole; without a path, keep
-        # the definition default used when reading legacy deploymentConfigurations.
-        return "definition"
-    return effective_service_role(obj, use_path, workspace_config, workspace_root, service_role_fn)
+    return effective_service_role(obj, path or object_source_path(obj), workspace_config, workspace_root, service_role_fn)
 
 
 def is_definition_object(
@@ -1890,6 +1934,7 @@ def render_definition_diagram_page(
     failures: list[str] | None = None,
     *,
     path: Path | None = None,
+    workspace_config: dict[str, Any] | None = None,
     workspace_root: Path | None = None,
 ) -> str:
     page = build_definition_page(
@@ -1900,6 +1945,7 @@ def render_definition_diagram_page(
         False,
         failures,
         path=path,
+        workspace_config=workspace_config,
         workspace_root=workspace_root,
     )
     title = str(obj.get("name") or obj.get("uid") or "definition")
