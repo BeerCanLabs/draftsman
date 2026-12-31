@@ -347,6 +347,46 @@ function lifecycleBadge(status) {
   return `<span class="badge"><span class="dot" style="background:${color}"></span>${escapeHtml(status)}</span>`;
 }
 
+const LIFECYCLE_MEANINGS = {
+  preferred: 'invested in and maintained',
+  'existing-only': 'maintained for existing use only',
+  candidate: 'not yet adopted',
+  deprecated: 'being phased out',
+  retired: 'no longer available'
+};
+
+const IDENTITY_SERVICE_DEFINITION_TYPES = ['host', 'runtime_service', 'data_store_service', 'network_service', 'ai_gateway'];
+
+function lifecycleStatusMeaning(status) {
+  if (!status) return '';
+  const meaning = LIFECYCLE_MEANINGS[status];
+  return meaning ? `${status} (${meaning})` : String(status);
+}
+
+function displayDefinitionVersion(value) {
+  const text = String(value || '').trim();
+  return text.replace(/^v/i, '');
+}
+
+function implementationKind(technology) {
+  if (!technology) return '';
+  if (technology.type === 'technology_component') return 'technology component';
+  if (IDENTITY_SERVICE_DEFINITION_TYPES.includes(technology.type)) return 'service definition';
+  return technology.typeLabel || technology.type || '';
+}
+
+function technologyStandardsStatusText(implementation, technology) {
+  const implStatus = implementation?.lifecycleStatus || '';
+  let text = lifecycleStatusMeaning(implStatus) || implStatus || 'unknown';
+  const definitionStatus = technology && IDENTITY_SERVICE_DEFINITION_TYPES.includes(technology.type)
+    ? (technology.lifecycleStatus || '')
+    : '';
+  if (definitionStatus && definitionStatus !== implStatus) {
+    text += `; definition: ${lifecycleStatusMeaning(definitionStatus)}`;
+  }
+  return text;
+}
+
 function catalogBadge(status) {
   return `<span class="badge ${catalogStatusClass(status)}">${escapeHtml(status)}</span>`;
 }
@@ -4058,18 +4098,7 @@ function acceptableUseDomainModels({ includeEmpty = false } = {}) {
         groups.set(domainId, { domain, capabilityGroups: [], rows: [] });
       }
       const implementations = Array.isArray(capability.implementations)
-        ? capability.implementations.slice().sort((a, b) => {
-            const objectA = objectLookup[a.ref] || {};
-            const objectB = objectLookup[b.ref] || {};
-            const vendorA = objectA.vendor || '';
-            const vendorB = objectB.vendor || '';
-            const techA = objectA.name || a.ref || '';
-            const techB = objectB.name || b.ref || '';
-            return lifecycleSortRank(a.lifecycleStatus) - lifecycleSortRank(b.lifecycleStatus)
-              || vendorA.localeCompare(vendorB)
-              || techA.localeCompare(techB)
-              || (a.lifecycleStatus || '').localeCompare(b.lifecycleStatus || '');
-          })
+        ? capability.implementations.slice()
         : [];
       const rows = implementations.map(implementation => ({
         capability,
@@ -4538,31 +4567,39 @@ function domainIconMarkup(domain) {
   return tileIconMarkup(source, source.name || domain.name || domain.id, source.uid || domain.id);
 }
 
+function technologyStandardsImplementationTableMarkup(rows) {
+  const body = rows.map(row => {
+    const tech = row.technology;
+    const name = tech ? (tech.name || tech.uid) : (row.implementation?.ref || 'Unresolved Component Reference');
+    const kind = implementationKind(tech);
+    const status = technologyStandardsStatusText(row.implementation, tech);
+    const implStatus = row.implementation?.lifecycleStatus || 'unknown';
+    return `
+      <tr>
+        <td>${tech
+          ? `<a class="tech-component-name" href="#view=detail&amp;id=${encodeURIComponent(tech.uid || tech.id)}">${escapeHtml(name)}</a>`
+          : `<span class="tech-component-name unresolved">${escapeHtml(name)}</span>`}</td>
+        <td>${escapeHtml(kind)}</td>
+        <td><span class="badge">${escapeHtml(implStatus)}</span> ${escapeHtml(status)}</td>
+      </tr>
+    `;
+  }).join('');
+  return `
+    <table class="tech-standards-impl-table">
+      <thead>
+        <tr>
+          <th>Implementation</th>
+          <th>Kind</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>${body}</tbody>
+    </table>
+  `;
+}
+
 function technologyStandardsComponentRowsMarkup(rows) {
-  const byRef = new Map();
-  rows.forEach(row => {
-    const key = row.technology?.uid || row.implementation?.ref || '';
-    if (!byRef.has(key)) byRef.set(key, row);
-  });
-  return Array.from(byRef.values())
-    .sort((a, b) => lifecycleSortRank(a.implementation?.lifecycleStatus) - lifecycleSortRank(b.implementation?.lifecycleStatus)
-      || (a.technology?.name || a.implementation?.ref || '').localeCompare(b.technology?.name || b.implementation?.ref || ''))
-    .map(row => {
-      const tech = row.technology;
-      const status = row.implementation?.lifecycleStatus || tech?.lifecycleStatus || 'unknown';
-      const color = '#' + (lifecycleColors[status] || lifecycleColors.unknown);
-      const name = tech ? (tech.name || tech.uid) : (row.implementation?.ref || 'Unresolved Component Reference');
-      return `
-        <li class="tech-component-row">
-          <span class="tech-lifecycle-dot" style="background:${color}" aria-hidden="true"></span>
-          ${tech
-            ? `<a class="tech-component-name" href="#view=detail&amp;id=${encodeURIComponent(tech.uid || tech.id)}">${escapeHtml(name)}</a>`
-            : `<span class="tech-component-name unresolved">${escapeHtml(name)}</span>`}
-          <span class="badge">${escapeHtml(status)}</span>
-          ${tech ? `<a class="tech-component-go" href="#view=detail&amp;id=${encodeURIComponent(tech.uid || tech.id)}" aria-hidden="true" tabindex="-1">→</a>` : ''}
-        </li>
-      `;
-    }).join('');
+  return technologyStandardsImplementationTableMarkup(rows);
 }
 
 function technologyStandardsDomainDetailMarkup(group) {
@@ -4640,8 +4677,11 @@ function renderTechnologyStandardsView({ domainId = null, capabilityId = null } 
           ${capability.description ? `<div class="header-description">${escapeHtml(capability.description)}</div>` : '<div class="header-description">No capability description documented.</div>'}
           ${acceptableUseLifecycleSummaryMarkup(capabilityGroup.rows, { emptyText: 'No Technology Components are mapped to this capability yet.' })}
         </section>
+        ${capabilityGroup.rows.length
+          ? technologyStandardsImplementationTableMarkup(capabilityGroup.rows)
+          : '<div class="empty-card" style="padding:24px;">No Technology Components are mapped to this capability yet.</div>'}
         <div class="acceptable-use-tech-list">
-          ${capabilityGroup.rows.map(acceptableUseTechnologyCardMarkup).join('') || '<div class="empty-card" style="padding:24px;">No Technology Components are mapped to this capability yet.</div>'}
+          ${capabilityGroup.rows.map(acceptableUseTechnologyCardMarkup).join('')}
         </div>
       </div>
     `;
@@ -6678,6 +6718,12 @@ function renderDetailView() {
         <div class="header-title">
           <h2>${escapeHtml(object.name)}${object.definitionVersion ? ` <span class="definition-version">Version ${escapeHtml(object.definitionVersion)}</span>` : ''}</h2>
           <div class="object-id">${escapeHtml(object.id)}</div>
+          ${IDENTITY_SERVICE_DEFINITION_TYPES.includes(object.type) && displayDefinitionVersion(object.definitionVersion)
+            ? `<div class="definition-version">Version ${escapeHtml(displayDefinitionVersion(object.definitionVersion))}</div>`
+            : ''}
+          ${IDENTITY_SERVICE_DEFINITION_TYPES.includes(object.type) && object.lifecycleStatus
+            ? `<div class="definition-status">Status: ${escapeHtml(lifecycleStatusMeaning(object.lifecycleStatus))}</div>`
+            : ''}
         </div>
         <div class="badges">
           <span class="badge">${escapeHtml(object.typeLabel)}</span>

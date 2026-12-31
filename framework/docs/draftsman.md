@@ -270,6 +270,11 @@ by many engineering objects. This is the primary mechanism for catalog scale.
 - A **TechnologyComponent** is authored once per vendor product version and
   referenced by every Host, RuntimeService, DataStoreService, or NetworkService
   that uses it.
+- A **service definition** describes one technology at one technology release.
+  A different release is a separate definition, not a new `definitionVersion`
+  of the same object. `definitionVersion` versions the definition itself.
+  Acceptable use on Technology Standards declares which releases are invested
+  in and maintained. See [technology-identity.md](technology-identity.md).
 - A **ReferenceArchitecture** is authored once and followed by every SDP that
   fits that deployment shape.
 

@@ -952,6 +952,8 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
     def browser_lifecycle_status(obj: dict[str, Any]) -> str:
         if obj.get("type") == "technology_component":
             return ""
+        if obj.get("type") in {"host", "runtime_service", "data_store_service", "network_service", "ai_gateway"}:
+            return str(obj.get("lifecycleStatus") or "")
         return obj.get("lifecycleStatus", "unknown")
 
     def browser_lifecycle_color(status: str) -> str:
@@ -1029,6 +1031,7 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                 "vendor": obj.get("vendor", ""),
                 "productName": obj.get("productName", ""),
                 "productVersion": obj.get("productVersion", ""),
+                "definitionVersion": obj.get("definitionVersion", ""),
                 "classification": obj.get("classification", ""),
                 "platformDependency": obj.get("platformDependency", ""),
                 "capabilities": (

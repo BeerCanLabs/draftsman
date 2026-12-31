@@ -102,12 +102,24 @@ const window = {
   innerHeight: 800,
 };
 
+const cytoscape = () => ({
+  destroy() {},
+  on() {},
+  nodes() { return { forEach() {} }; },
+  edges() { return { forEach() {} }; },
+  elements() { return { forEach() {} }; },
+  layout() { return { run() {} }; },
+  fit() {},
+  resize() {},
+});
+
 const context = vm.createContext({
   window, document, location, history, console,
   URLSearchParams, Map, Set, JSON, Math, Date, Promise,
   setTimeout: window.setTimeout, clearTimeout() {},
   requestAnimationFrame: window.requestAnimationFrame,
   fetch: () => Promise.reject(new Error('no network in harness')),
+  cytoscape,
 });
 window.window = window;
 

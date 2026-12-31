@@ -2,18 +2,25 @@
 
 ### Compatibility Impact
 
-- Backward compatible. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. No forced migration.
+- Backward compatible. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. Service definitions may omit `lifecycleStatus`. Optional `serviceUses` on a product pattern is checked only when present. No forced migration.
 
 ### Added
 
 - Optional `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` on runtime, data store, network, and host definitions.
 - Setup `requirementImplementations` record the requirements each named setup satisfies, using the existing requirement evidence mechanisms.
 - The definition page shows the cloud-neutral pattern, Requirements satisfied tables, setup panels, version, and changelog. `generate_diagram.py --definition` writes the base pattern and one diagram per setup.
+- Technology identity rule: each technology release is its own service definition with its own `uid`, `productName`, `productVersion`, and `definitionVersion` history.
+- Technology Standards implementation rows show Kind and lifecycle status with its meaning. When a service definition's own status differs, the Status cell adds that definition status.
+- Validation warning when a product uses a definition whose own `lifecycleStatus` is `deprecated` or `retired`. The product still validates.
+- Validation error when `serviceUses` names a definition the product no longer consumes after a technology-release move.
+- [Technology Identity](framework/docs/technology-identity.md) and authoring-skill guidance that technology releases are separate definitions.
 
 ### Changed
 
 - A definition that carries `deploymentPattern` is exempt only from `runtime-substrate` and the two data-classification requirements. Availability and failure domain stay required and may be satisfied by a setup.
 - Named setups replace `deploymentConfigurations` on definitions. Instances keep `deploymentConfigurations` unchanged.
+- `lifecycleStatus` is optional on host, runtime service, data store service, and network service definitions. A definition with no status of its own shows no Status line on its page header.
+- Technology Standards lists capability implementations in declared order.
 
 ### Fixed
 
@@ -23,10 +30,11 @@
 - Structured `removesMembers` matches a member's effective role, including a role inherited from `internalComponents`. `patternVariants[].configuration` is rejected whenever it is present.
 - A variant error stays on that setup's panel and does not hide the base pattern. Definition pages are built only for definitions, including when instance role is inferred from location. A definition with neither `deploymentPattern` nor `setups` shows its Requirements satisfied table without an empty pattern diagram.
 - Whether an object is a definition is decided in one place: declared `serviceRole`, then workspace definition folders, then the default `shared-services` and `service-definitions` folders.
+- Technology Standards now shows service-definition implementations with their own Kind and status meaning, so two releases of one technology are readable as separate acceptable-use rows.
 
 ### Migration Notes
 
-- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement.
+- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition. Existing definitions without those fields continue to validate.
 
 ## 1.29.0 - 2026-12-30
 
