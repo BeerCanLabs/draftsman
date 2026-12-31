@@ -126,6 +126,7 @@ class WiringTests(unittest.TestCase):
         receive = step(RECEIVER, "Store Decentralized SDP Payload")
         self.assertIn('sdp_sync.py receive', receive["run"])
         self.assertIn('--payload "$GITHUB_EVENT_PATH"', receive["run"])
+        self.assertLess(names.index("Record Validation Baseline"), names.index("Store Decentralized SDP Payload"))
         self.assertLess(names.index("Store Decentralized SDP Payload"), names.index("Validate Workspace Architecture"))
 
 

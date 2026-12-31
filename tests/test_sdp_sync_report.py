@@ -289,11 +289,19 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(report["env"]["JOB_STATUS"], "${{ job.status }}")
         self.assertIn("sdp_sync.py report", report["run"])
         self.assertIn('--summary "$GITHUB_STEP_SUMMARY"', report["run"])
+        names = [s.get("name") for s in steps]
+        self.assertLess(names.index("Record Validation Baseline"), names.index("Store Decentralized SDP Payload"))
+        self.assertLess(names.index("Store Decentralized SDP Payload"), names.index("Validate Workspace Architecture"))
+        (baseline,) = [s for s in steps if s.get("name") == "Record Validation Baseline"]
+        self.assertIn("sdp_sync.py gate", baseline["run"])
+        self.assertIn('--payload "$GITHUB_EVENT_PATH"', baseline["run"])
+        self.assertIn('--baseline "$RUNNER_TEMP/sdp-sync-baseline.json"', baseline["run"])
         (validate,) = [s for s in steps if s.get("name") == "Validate Workspace Architecture"]
-        self.assertEqual(validate["shell"], "bash", "an explicit shell: bash adds pipefail (the default is bash -e), so tee keeps the failure")
-        self.assertIn('tee "$RUNNER_TEMP/validate.log"', validate["run"])
-        self.assertIn('data.get("action")=="delete"', validate["run"])
-        self.assertIn("Accepted delete: publishing", validate["run"])
+        self.assertIn("sdp_sync.py gate", validate["run"])
+        self.assertIn('--result "$RUNNER_TEMP/sdp-sync-result.json"', validate["run"])
+        self.assertIn('--baseline "$RUNNER_TEMP/sdp-sync-baseline.json"', validate["run"])
+        self.assertIn('--validate-log "$RUNNER_TEMP/validate.log"', validate["run"])
+        self.assertNotIn("Accepted delete: publishing", validate["run"])
 
     def test_the_sender_waits_for_its_correlation_id_with_the_dispatch_token(self) -> None:
         steps = self.steps("product-repo-sync.yml.tmpl")

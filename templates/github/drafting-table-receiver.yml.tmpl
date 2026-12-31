@@ -91,6 +91,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install pyyaml
 
+      - name: Record Validation Baseline
+        env:
+          GH_TOKEN: ${{ steps.receiver_token.outcome == 'success' && steps.receiver_token.outputs.token || github.token }}
+        run: |
+          python3 .draft/framework/tools/sdp_sync.py gate \
+            --workspace . \
+            --payload "$GITHUB_EVENT_PATH" \
+            --baseline "$RUNNER_TEMP/sdp-sync-baseline.json"
+
       - name: Store Decentralized SDP Payload
         env:
           CENTRAL_REPOSITORY: ${{ github.repository }}
@@ -103,24 +112,12 @@ jobs:
             --result "$RUNNER_TEMP/sdp-sync-result.json"
 
       - name: Validate Workspace Architecture
-        shell: bash
         run: |
-          # Upserts stay gated on validation. An accepted delete still publishes when
-          # consumers reference the released uid; the sync pull request then shows those
-          # dangling references for a person to resolve before merge.
-          set +e
-          python3 .draft/framework/tools/validate.py --workspace . 2>&1 | tee "$RUNNER_TEMP/validate.log"
-          validate_status=${PIPESTATUS[0]}
-          set -e
-          if [ "$validate_status" -eq 0 ]; then
-            exit 0
-          fi
-          result="$RUNNER_TEMP/sdp-sync-result.json"
-          if [ -f "$result" ] && python3 -c 'import json,sys; data=json.load(open(sys.argv[1], encoding="utf-8")); raise SystemExit(0 if data.get("status")=="accepted" and data.get("action")=="delete" else 1)' "$result"; then
-            echo "Accepted delete: publishing so the sync pull request can report dangling references."
-            exit 0
-          fi
-          exit "$validate_status"
+          python3 .draft/framework/tools/sdp_sync.py gate \
+            --workspace . \
+            --result "$RUNNER_TEMP/sdp-sync-result.json" \
+            --baseline "$RUNNER_TEMP/sdp-sync-baseline.json" \
+            --validate-log "$RUNNER_TEMP/validate.log"
 
       - name: Regenerate Machine Indexes & AI Map
         run: |

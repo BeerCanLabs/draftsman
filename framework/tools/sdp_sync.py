@@ -15,8 +15,11 @@ that same number. A registration that omits ``repository.id`` still matches by n
 Usage:
     python3 sdp_sync.py pack --repo-root . --repository OWNER/NAME --commit SHA --ref refs/heads/main \
         --central-repository CENTRAL_OWNER/CENTRAL_NAME --output payload.json
+    python3 sdp_sync.py gate --workspace . --payload "$GITHUB_EVENT_PATH" --baseline sdp-sync-baseline.json
     python3 sdp_sync.py receive --workspace . --payload "$GITHUB_EVENT_PATH" --central-repository CENTRAL_OWNER/CENTRAL_NAME \
         --result sdp-sync-result.json
+    python3 sdp_sync.py gate --workspace . --result sdp-sync-result.json --baseline sdp-sync-baseline.json \
+        --validate-log validate.log
     python3 sdp_sync.py publish --workspace . --result sdp-sync-result.json --base main [--auto-merge true]
     python3 sdp_sync.py merge --workspace . --repository OWNER/NAME --base main --sha SHA --head draft-sync/owner__name \
         [--auto-merge true]
@@ -968,6 +971,13 @@ def is_confined(paths: list[str], product: str, repository: str) -> bool:
     return bool(in_cache) and all(p in in_cache or p in DERIVED_PATHS for p in paths)
 
 
+def stray_publish_paths(paths: list[str], product: str, repository: str) -> list[str]:
+    """Changed paths publish must not commit: anything outside this repository's cache and the regenerated indexes."""
+    folder = f"{CACHE_ROOT.as_posix()}/{product}/"
+    legacy = f"{CACHE_ROOT.as_posix()}/{repository.replace('/', '_')}.yaml"
+    return [path for path in paths if not (path.startswith(folder) or path == legacy or path in DERIVED_PATHS)]
+
+
 def _pr_body(result: Mapping[str, Any], paths: list[str], confined: bool) -> str:
     listed = "\n".join(f"- `{p}`" for p in paths[:200]) + ("\n- ..." if len(paths) > 200 else "")
     return (
@@ -1103,6 +1113,9 @@ def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool 
     outcome: dict[str, Any] = {"status": "unchanged", "branch": branch, "base": base, "changed": [], "confined": False,
                                "pullRequest": None, "autoMerge": "off"}
     paths = changed_paths(run)
+    stray = stray_publish_paths(paths, product, repository)
+    if stray:
+        raise SyncError("publish refuses paths outside the repository cache folder: " + ", ".join(stray))
     if not paths:
         # Overlay unstages, so a delete that restores the default-branch tree can
         # leave a clean status while the open sync branch still has the deleted files.
@@ -1718,6 +1731,76 @@ def validation_failures(log: str, workspace: Path | None = None, product: str = 
     return sorted(lines, key=lambda line: 0 if mine and mine in line else 1)
 
 
+def run_workspace_validation(workspace: Path) -> tuple[int, str, list[str]]:
+    """Run validate.py on this workspace and return the exit code, the log, and the normalized failure lines."""
+    validate = Path(__file__).resolve().parent / "validate.py"
+    proc = subprocess.run(
+        [sys.executable, str(validate), "--workspace", str(workspace)],
+        cwd=workspace, capture_output=True, text=True, check=False,
+    )
+    log = (proc.stdout or "") + (proc.stderr or "")
+    return proc.returncode, log, validation_failures(log, workspace)
+
+
+def workspace_uids(workspace: Path) -> set[str]:
+    """UIDs declared by YAML objects in the workspace, used to see which uid a delete released."""
+    found: set[str] = set()
+    for path in workspace.rglob("*.yaml"):
+        if ".git" in path.parts or "__pycache__" in path.parts:
+            continue
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("uid"), str) and _UID.fullmatch(data["uid"]):
+            found.add(data["uid"])
+    return found
+
+
+def record_validation_baseline(workspace: Path, payload: Mapping[str, Any], baseline: Path,
+                               run: Runner | None = None) -> dict[str, Any]:
+    """Overlay the open sync cache and record validation failures before receive applies this payload."""
+    repository = check_repository(payload.get("repository"))
+    overlay_open_sync_cache(workspace, repository, run)
+    code, _log, failures = run_workspace_validation(workspace)
+    if code != 0 and not failures:
+        raise SyncError("validate.py failed before receive and did not report validation failures")
+    recorded = {"repository": repository, "failures": failures, "uids": sorted(workspace_uids(workspace))}
+    baseline.write_text(json.dumps(recorded, indent=2) + "\n", encoding="utf-8")
+    return recorded
+
+
+def gate_after_receive(workspace: Path, result: Mapping[str, Any], baseline_path: Path,
+                       validate_log: Path | None = None) -> list[str]:
+    """Allow publish when this payload adds no new validation failures.
+
+    Pre-existing failures never block. A delete may add dangling references to a uid it released;
+    those are what the sync pull request is meant to report. Any other new failure blocks publish.
+    """
+    if result.get("status") != "accepted":
+        raise SyncError("only an accepted sync is gated")
+    try:
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SyncError(f"cannot read the validation baseline: {exc.__class__.__name__}") from None
+    if not isinstance(baseline, dict):
+        raise SyncError("the validation baseline is not a JSON object")
+    before = {str(item) for item in baseline.get("failures") or [] if item}
+    before_uids = {str(item) for item in baseline.get("uids") or [] if item}
+    code, log, after_failures = run_workspace_validation(workspace)
+    if validate_log is not None:
+        validate_log.write_text(log, encoding="utf-8")
+    if code != 0 and not after_failures:
+        raise SyncError("validate.py failed after receive and did not report validation failures")
+    introduced = sorted(set(after_failures) - before)
+    if result.get("action") == "delete":
+        released = before_uids - workspace_uids(workspace)
+        introduced = [line for line in introduced if not any(uid in line for uid in released)]
+    if introduced:
+        raise SyncError("this sync introduces validation failures:\n" + "\n".join(f"- {line}" for line in introduced))
+    return after_failures
+
+
 def final_outcome(result: Mapping[str, Any] | None, payload: Mapping[str, Any] | None, job_status: str,
                   validate_log: str = "", workspace: Path | None = None, run_url: str = "") -> dict[str, Any]:
     """One outcome for the whole receiver run: accepted, rejected, or failed (with the reason)."""
@@ -2041,6 +2124,12 @@ def main(argv: list[str] | None = None) -> int:
     packed.add_argument("--central-repository")
     packed.add_argument("--plan", type=Path, required=True)
     packed.add_argument("--output-dir", type=Path, required=True)
+    g = sub.add_parser("gate", help="Record validation failures before receive, or compare them after receive.")
+    g.add_argument("--workspace", type=Path, default=Path("."))
+    g.add_argument("--payload", type=Path, help="payload JSON, or a GitHub event file; records the baseline before receive")
+    g.add_argument("--result", type=Path, help="the result file receive wrote; compares failures after receive")
+    g.add_argument("--baseline", type=Path, required=True, help="baseline JSON written before receive and read after it")
+    g.add_argument("--validate-log", type=Path, help="write the post-receive validate.py log here")
     r = sub.add_parser("receive", help="Store a payload in the central workspace.")
     r.add_argument("--workspace", type=Path, default=Path("."))
     r.add_argument("--payload", type=Path, required=True, help="payload JSON, or a GitHub event file with client_payload")
@@ -2096,6 +2185,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"sdp_sync merge: {outcome['status']}: {outcome.get('message', '')}")
         return 0
 
+    if args.command == "gate":
+        return _gate_cli(args)
     if args.command == "report":
         return _report_cli(args)
     if args.command == "await-result":
@@ -2212,6 +2303,28 @@ def _append(path: Path | None, text: str) -> None:
     if path:
         with path.open("a", encoding="utf-8") as handle:
             handle.write(text)
+
+
+def _gate_cli(args: argparse.Namespace) -> int:
+    try:
+        if bool(args.payload) == bool(args.result):
+            raise SyncError("gate needs exactly one of --payload (before receive) or --result (after receive)")
+        if args.payload:
+            recorded = record_validation_baseline(args.workspace, load_payload(args.payload), args.baseline)
+            print(f"sdp_sync gate: recorded {len(recorded['failures'])} baseline failure(s)")
+            return 0
+        try:
+            result = json.loads(args.result.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise SyncError(f"cannot read the result file: {exc.__class__.__name__}") from None
+        if not isinstance(result, dict):
+            raise SyncError("the result file is not a JSON object")
+        remaining = gate_after_receive(args.workspace, result, args.baseline, args.validate_log)
+        print(f"sdp_sync gate: publish allowed ({len(remaining)} remaining failure(s), none introduced by this sync)")
+        return 0
+    except SyncError as exc:
+        print(f"sdp_sync gate: {exc}", file=sys.stderr)
+        return 1
 
 
 def _report_cli(args: argparse.Namespace) -> int:

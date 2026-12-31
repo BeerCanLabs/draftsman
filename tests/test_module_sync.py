@@ -27,6 +27,7 @@ VALIDATE = TOOLS / "validate.py"
 BROWSER = TOOLS / "generate_browser.py"
 DRAFT = TOOLS / "draft.py"
 TEAM_CI = TOOLS / "team_ci.py"
+SYNC = TOOLS / "sdp_sync.py"
 REPOSITORY = "example/infra-modules"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 REPO_ID = "123456789"
@@ -757,6 +758,34 @@ class ModuleSyncTests(unittest.TestCase):
             capture_output=True, text=True, cwd=str(workspace),
         )
 
+    def _gate_baseline(self, workspace: Path, payload: dict) -> Path:
+        payload_path = self.root / f"{workspace.name}-payload.json"
+        baseline = self.root / f"{workspace.name}-baseline.json"
+        payload_path.write_text(json.dumps(payload), encoding="utf-8")
+        recorded = subprocess.run(
+            [sys.executable, str(SYNC), "gate", "--workspace", str(workspace),
+             "--payload", str(payload_path), "--baseline", str(baseline)],
+            capture_output=True, text=True, cwd=str(workspace),
+        )
+        self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
+        return baseline
+
+    def _gate_check(self, workspace: Path, result: sdp_sync.Result, baseline: Path) -> subprocess.CompletedProcess[str]:
+        result_path = self.root / f"{workspace.name}-result.json"
+        log = self.root / f"{workspace.name}-validate.log"
+        result_path.write_text(json.dumps(result.as_json()), encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, str(SYNC), "gate", "--workspace", str(workspace),
+             "--result", str(result_path), "--baseline", str(baseline),
+             "--validate-log", str(log)],
+            capture_output=True, text=True, cwd=str(workspace),
+        )
+
+    def _receive_through_gate(self, workspace: Path, payload: dict, receive) -> tuple[sdp_sync.Result, subprocess.CompletedProcess[str]]:
+        baseline = self._gate_baseline(workspace, payload)
+        result = receive(payload)
+        return result, self._gate_check(workspace, result, baseline)
+
     def _branch_files(self, workspace: Path, branch: str) -> str:
         return subprocess.run(
             ["git", "ls-tree", "-r", "--name-only", f"origin/{branch}"],
@@ -774,11 +803,14 @@ class ModuleSyncTests(unittest.TestCase):
         )
         self._checkout_main(self.table)
         (self.repo / "modules/postgres/.draft/definition.yaml").unlink()
-        deleted = self.receive(self.pack_module("modules/postgres/.draft", action="delete"))
+        deleted, gated = self._receive_through_gate(
+            self.table, self.pack_module("modules/postgres/.draft", action="delete"), self.receive,
+        )
         self.assertEqual(deleted.status, "accepted", deleted.message)
         validated = self._receiver_validate(self.table)
         self.assertNotEqual(validated.returncode, 0, validated.stdout)
         self.assertIn(POSTGRES_UID, validated.stdout + validated.stderr)
+        self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
         outcome = sdp_sync.publish(deleted.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)
         self.assertEqual(outcome["status"], "published", outcome)
         self.assertNotIn("modules__postgres/definition.yaml", self._branch_files(self.table, branch))
@@ -800,11 +832,14 @@ class ModuleSyncTests(unittest.TestCase):
         )
         self._checkout_main(self.table)
         (self.repo / "modules/postgres/.draft/definition.yaml").unlink()
-        deleted = self.receive(self.pack_module("modules/postgres/.draft", action="delete"))
+        deleted, gated = self._receive_through_gate(
+            self.table, self.pack_module("modules/postgres/.draft", action="delete"), self.receive,
+        )
         self.assertEqual(deleted.status, "accepted", deleted.message)
         validated = self._receiver_validate(self.table)
         self.assertNotEqual(validated.returncode, 0, "consumers still reference the released uid")
         self.assertIn("01JEXAMP00-PG01", validated.stdout + validated.stderr)
+        self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
         outcome = sdp_sync.publish(deleted.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)
         self.assertEqual(outcome["status"], "published", outcome)
         self.assertNotIn("modules__postgres/definition.yaml", self._branch_files(self.table, branch))
@@ -857,6 +892,93 @@ class ModuleSyncTests(unittest.TestCase):
         shown = self._branch_files(self.table, branch)
         self.assertNotIn("modules__postgres/definition.yaml", shown)
         self.assertIn("modules__load-balancer/definition.yaml", shown)
+
+    def test_receiver_gate_publishes_a_sibling_upsert_after_a_consumed_delete(self) -> None:
+        branch = "draft-sync/example__infra-modules"
+        self._publish_workspace(self.table, branch)
+        for module_path in ("modules/postgres/.draft", "modules/load-balancer/.draft"):
+            accepted, gated = self._receive_through_gate(self.table, self.pack_module(module_path), self.receive)
+            self.assertEqual(accepted.status, "accepted", accepted.message)
+            self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
+            self.assertEqual(
+                sdp_sync.publish(accepted.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
+                "published",
+            )
+            self._checkout_main(self.table)
+        (self.repo / "modules/postgres/.draft/definition.yaml").unlink()
+        deleted, gated = self._receive_through_gate(
+            self.table, self.pack_module("modules/postgres/.draft", action="delete"), self.receive,
+        )
+        self.assertEqual(deleted.status, "accepted", deleted.message)
+        self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
+        self.assertEqual(
+            sdp_sync.publish(deleted.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
+            "published",
+        )
+        self._checkout_main(self.table)
+        changed = yaml.safe_load((self.repo / "modules/load-balancer/.draft/definition.yaml").read_text(encoding="utf-8"))
+        changed["definitionVersion"] = "9.9.9"
+        self.write_module("modules/load-balancer/.draft/definition.yaml", changed)
+        sibling, gated = self._receive_through_gate(self.table, self.pack_module("modules/load-balancer/.draft"), self.receive)
+        self.assertEqual(sibling.status, "accepted", sibling.message)
+        self.assertNotEqual(self._receiver_validate(self.table).returncode, 0, "the consumed delete still leaves dangling references")
+        self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
+        self.assertEqual(
+            sdp_sync.publish(sibling.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
+            "published",
+        )
+        stored = subprocess.run(
+            ["git", "show", f"origin/{branch}:.draft/external_sdps/example__infra-modules/modules__load-balancer/definition.yaml"],
+            check=True, cwd=self.table, capture_output=True, text=True,
+        ).stdout
+        self.assertEqual(yaml.safe_load(stored)["definitionVersion"], "9.9.9")
+        self.assertNotIn("modules__postgres/definition.yaml", self._branch_files(self.table, branch))
+
+    def test_receiver_gate_blocks_an_upsert_that_introduces_a_failure(self) -> None:
+        branch = "draft-sync/example__infra-modules"
+        self._publish_workspace(self.table, branch)
+        first, gated = self._receive_through_gate(self.table, self.pack_module("modules/postgres/.draft"), self.receive)
+        self.assertEqual(first.status, "accepted", first.message)
+        self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
+        self.assertEqual(
+            sdp_sync.publish(first.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
+            "published",
+        )
+        before = subprocess.run(
+            ["git", "show", f"origin/{branch}:.draft/external_sdps/example__infra-modules/modules__postgres/definition.yaml"],
+            check=True, cwd=self.table, capture_output=True, text=True,
+        ).stdout
+        self._checkout_main(self.table)
+        broken = dict(self.definition)
+        broken["definitionVersion"] = "not-a-version"
+        self.write_module("modules/postgres/.draft/definition.yaml", broken)
+        accepted, gated = self._receive_through_gate(self.table, self.pack_module("modules/postgres/.draft"), self.receive)
+        self.assertEqual(accepted.status, "accepted", accepted.message)
+        self.assertNotEqual(gated.returncode, 0, gated.stdout + gated.stderr)
+        self.assertIn("definitionVersion must be MAJOR.MINOR.PATCH", gated.stderr)
+        after = subprocess.run(
+            ["git", "show", f"origin/{branch}:.draft/external_sdps/example__infra-modules/modules__postgres/definition.yaml"],
+            check=True, cwd=self.table, capture_output=True, text=True,
+        ).stdout
+        self.assertEqual(after, before)
+
+    def test_receiver_gate_does_not_block_on_preexisting_unrelated_failures(self) -> None:
+        branch = "draft-sync/example__infra-modules"
+        broken = self.table / "catalog/engineering/systems/preexisting-broken.yaml"
+        broken.parent.mkdir(parents=True, exist_ok=True)
+        broken.write_text("schemaVersion: '1.0'\nuid: 01JEXAMP00-XX99\ntype: system\nname: Broken preexisting\n", encoding="utf-8")
+        self._publish_workspace(self.table, branch)
+        self.assertNotEqual(self._receiver_validate(self.table).returncode, 0)
+        accepted, gated = self._receive_through_gate(self.table, self.pack_module("modules/postgres/.draft"), self.receive)
+        self.assertEqual(accepted.status, "accepted", accepted.message)
+        self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
+        self.assertEqual(
+            sdp_sync.publish(accepted.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
+            "published",
+        )
+        shown = self._branch_files(self.table, branch)
+        self.assertIn("modules__postgres/definition.yaml", shown)
+        self.assertIn("catalog/engineering/systems/preexisting-broken.yaml", shown)
 
     def test_overlay_fails_when_the_open_sync_pull_request_cannot_be_listed(self) -> None:
         subprocess.run(["git", "init", "-q", "-b", "main"], check=True, cwd=self.table)
