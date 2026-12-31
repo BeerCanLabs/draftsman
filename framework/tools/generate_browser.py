@@ -1939,6 +1939,7 @@ def write_diagram_pages(workspace_root: Path, output_path: Path) -> dict[str, st
                 raise ValueError(f"output name {stem} is already used by another pattern")
             model = gd.Model(catalog, pattern, False)
             dm = gd.diagram_of(model)
+            dm.hosted_href_prefix = "../"
             page = gd.render_page(model, dm, back_link=back_link)
             svgs = gd._svg_pair(dm, stem)
             diagrams_dir.mkdir(parents=True, exist_ok=True)

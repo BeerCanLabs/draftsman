@@ -6405,6 +6405,10 @@ function _sdpLoadDiagramEmbeds(object) {
         slot.innerHTML = '';
         if (part) slot.appendChild(part);
         else slot.innerHTML = `<p class="sdp-embed-note">${escapeHtml(missing)}</p>`;
+        slot.querySelectorAll('a.hosted-on').forEach(link => {
+          const href = link.getAttribute('href') || '';
+          if (href.startsWith('../index.html')) link.setAttribute('href', href.slice(3));
+        });
       });
       // Script: run after insertion through a fresh <script> element (scripts
       // parsed by DOMParser never execute). The page script is an IIFE that looks

@@ -147,6 +147,65 @@ class ProductHostedOnTests(unittest.TestCase):
         self.assertGreater(component_at, 0)
         self.assertGreater(host_at, component_at)
 
+    def test_product_component_runs_on_other_definition_draws_container(self) -> None:
+        host_path = self.workspace / "catalog" / "shared-services" / "hosts" / "host-example-vm.yaml"
+        host_path.write_text(
+            yaml.safe_dump(
+                {
+                    "schemaVersion": "1.0",
+                    "uid": "01JEXAMP00-HS02",
+                    "type": "host",
+                    "name": "Example VM host",
+                    "serviceRole": "definition",
+                    "catalogStatus": "incomplete",
+                    "lifecycleStatus": "candidate",
+                    "definitionVersion": "1.0.0",
+                    "deploymentPattern": {"hostKind": "virtual_machine"},
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        component_path = self.workspace / "catalog" / "engineering" / "product-components" / "product-component-storefront.yaml"
+        component = yaml.safe_load(component_path.read_text(encoding="utf-8"))
+        component["runsOn"] = "01JEXAMP00-HS02"
+        component_path.write_text(yaml.safe_dump(component, sort_keys=False), encoding="utf-8")
+        storefront_path = self.workspace / "catalog" / "engineering" / "software-deployment-patterns" / "sdp-storefront.yaml"
+        storefront = yaml.safe_load(storefront_path.read_text(encoding="utf-8"))
+        storefront["serviceUses"].append({"definition": "01JEXAMP00-HS02", "version": "1.0.0"})
+        storefront_path.write_text(yaml.safe_dump(storefront, sort_keys=False), encoding="utf-8")
+        result = run_validate(self.workspace)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        output = Path(self._tmp.name) / "storefront-vm.html"
+        diagram = subprocess.run(
+            [sys.executable, str(DIAGRAM), "--workspace", str(self.workspace), "--sdp", "01JEXAMP00-SD03", "--output", str(output)],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        self.assertEqual(diagram.returncode, 0, diagram.stderr)
+        text = output.read_text(encoding="utf-8")
+        self.assertIn("Example VM host", text)
+        self.assertRegex(text, r'<a class="hosted-on" href="[^"]+">\s*<text class="gl hosted-on-line"[^>]*>hosted on Example VM host</text>')
+        self.assertIn("Host kind: virtual machine", text)
+        storefront_at = text.find(">Storefront</text>")
+        host_at = text.find("Host kind: virtual machine")
+        vm_at = text.find("Example VM host")
+        substrate_at = text.find("Example container host")
+        self.assertGreater(storefront_at, 0)
+        self.assertGreater(host_at, storefront_at)
+        self.assertGreater(vm_at, 0)
+        self.assertGreater(substrate_at, 0)
+
+    def test_standalone_diagram_page_links_to_catalog(self) -> None:
+        site = Path(self._tmp.name) / "site" / "index.html"
+        browser_payload(FIXTURE, site)
+        pages = list((site.parent / "diagrams").glob("*.html"))
+        self.assertTrue(pages)
+        text = "\n".join(path.read_text(encoding="utf-8") for path in pages)
+        self.assertIn('href="../index.html?', text)
+        self.assertRegex(text, r'<a class="hosted-on" href="\.\./index\.html\?[^"]+">')
+
     def test_storefront_diagram_links_substrate_and_edge(self) -> None:
         output = Path(self._tmp.name) / "storefront.html"
         result = subprocess.run(
@@ -290,5 +349,6 @@ class ProductHostedOnTests(unittest.TestCase):
         self.assertIn("does not consume this definition", browser_js)
         hosted_fn = browser_js.split("function productHostedOnMarkup", 1)[1].split("function ", 1)[0]
         self.assertNotIn("page.diagramHtml", hosted_fn)
+        self.assertIn("href.startsWith('../index.html')", browser_js)
         self.assertNotIn("Deployment diagram", hosted_fn)
         self.assertNotIn("confirmation", ORDERS.read_text(encoding="utf-8"))

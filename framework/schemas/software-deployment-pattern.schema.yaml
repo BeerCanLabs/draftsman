@@ -95,7 +95,6 @@ collectionSchemas:
   serviceGroups: serviceGroup
   decisionRecords: decisionRecordRef
   requirementImplementations: requirementImplementation
-  serviceUses: serviceUse
   tierVariants: tierVariant
 dictSubSchemas:
   businessContext: businessContext

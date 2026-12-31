@@ -36,6 +36,7 @@
 - Technology Standards now shows service-definition implementations with their own Kind and status meaning, so two releases of one technology are readable as separate acceptable-use rows.
 - The generated Technology Standards index keeps each capability's declared implementation order, so SQL Server 2019 stays ahead of SQL Server 2016 when that is how the capability lists them.
 - Product deployment diagrams link the whole `hosted on` line, draw the consuming component before the pinned pattern, and show that line on substrate and edge-device boxes. A pin with a version and no setup draws that stored version's pattern.
+- A placed product component whose `runsOn` names a definition other than the group substrate is drawn inside that definition's container, with the hosted-on link and pinned pattern. Standalone `diagrams/` pages link those lines to the catalog browser.
 
 ### Migration Notes
 

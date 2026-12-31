@@ -151,6 +151,8 @@ class DiagramStore:
     name: str  # the store's recorded name, or "data store not recorded"
     members: list[str] = field(default_factory=list)  # data components drawn as boxes inside it, in listing order
     life: str = ""  # lifecycleStatus of the store, for the retired and deprecated classes (D12)
+    chip_type: str = "data_store_service"  # chip drawn on the container; a product component runsOn uses the definition type
+    box_id: str = ""  # unique drawing id; empty means uid. Product-component copies of one definition each get their own.
 
 
 @dataclass
@@ -217,6 +219,7 @@ class DiagramModel:
     pattern_lines_by_store: dict[str, list[str]] = field(default_factory=dict)
     consumer_diagram: dict[str, dict[str, Any]] = field(default_factory=dict)
     device_ref: dict[str, str] = field(default_factory=dict)
+    hosted_href_prefix: str = ""  # "../" when the page is written under diagrams/
 
 
 # D2: object types that may appear one hop away from a placed object.
@@ -513,6 +516,7 @@ class Model:
             # D29: a service group's drawn container is never also a box in the deployment view. A substrate
             # whose group is not drawn has no container figure, so it stays a box (see _build_containers).
             # D45: likewise a data store service that is drawn as a data component container.
+            # A product component whose runsOn names another definition is drawn inside that definition's container.
             # AC8: an edge device placed in the pattern is drawn only in its lane's device row.
             hidden = self.drawn_container_uids | self.store_container_uids | set(self.row_devices)
             return [node for node in self._nodes if node.uid not in hidden]
@@ -817,14 +821,25 @@ class Model:
         drawable = [bool(group["uids"]) for group in self.groups]
 
         def store_hosts(flags: list) -> set:
-            """D45: data store services drawn as data component containers by the groups flagged as drawn."""
-            return {
+            """D45: data store services drawn as data component containers by the groups flagged as drawn.
+
+            Also the definitions a placed product component runs on when that definition is not the group substrate.
+            """
+            hosts = {
                 store
                 for index, (group, ok) in enumerate(zip(self.groups, flags))
                 if ok
                 for store in (self._store_of(uid, planned[index]) for uid in group["uids"])
                 if store
             }
+            hosts.update(
+                runs_on
+                for index, (group, ok) in enumerate(zip(self.groups, flags))
+                if ok
+                for runs_on in (self._runs_on_definition(uid, planned[index]) for uid in group["uids"])
+                if runs_on
+            )
+            return hosts
 
         while True:
             containers = {uid for uid, ok in zip(planned, drawable) if ok and uid} | store_hosts(drawable)
@@ -902,23 +917,38 @@ class Model:
             members = [uid for uid in group["uids"] if uid not in hidden] if drawable[group_index] else []
             plain: list[str] = []
             stores: dict[str, DiagramStore] = {}  # D45: store uid ("" when not recorded) -> container, in listing order
+            product_runs: list[DiagramStore] = []  # each product component runsOn copy of a definition container
             for uid in members:
                 store = self._store_of(uid, sub_uid)
-                if store is None:
-                    plain.append(uid)
+                if store is not None:
+                    if store not in stores:
+                        store_name = self.name(store) if store else "data store not recorded"
+                        store_type = str(catalog[store].get("type", "")) if store else ""
+                        if store and store_type != "data_store_service":  # D45, as D7 for a substrate: name the type and warn
+                            store_name = f"{store_name} ({store_type})"
+                            self.warnings.append(
+                                f"data store {self.name(store)} ({store}) has type {store_type}; expected data_store_service"
+                            )
+                        stores[store] = DiagramStore(uid=store, name=store_name, life=lifecycle(catalog[store]) if store else "")
+                    stores[store].members.append(uid)
+                    if not store:
+                        self.warnings.append(f"data store not recorded: {self.name(uid)} ({uid}) has no runsOn data store service")
                     continue
-                if store not in stores:
-                    store_name = self.name(store) if store else "data store not recorded"
-                    store_type = str(catalog[store].get("type", "")) if store else ""
-                    if store and store_type != "data_store_service":  # D45, as D7 for a substrate: name the type and warn
-                        store_name = f"{store_name} ({store_type})"
-                        self.warnings.append(
-                            f"data store {self.name(store)} ({store}) has type {store_type}; expected data_store_service"
+                runs_on = self._runs_on_definition(uid, sub_uid)
+                if runs_on:
+                    definition = catalog[runs_on]
+                    product_runs.append(
+                        DiagramStore(
+                            uid=runs_on,
+                            name=self.name(runs_on),
+                            members=[uid],
+                            life=lifecycle(definition),
+                            chip_type=str(definition.get("type") or "host"),
+                            box_id=f"{runs_on}:{uid}",
                         )
-                    stores[store] = DiagramStore(uid=store, name=store_name, life=lifecycle(catalog[store]) if store else "")
-                stores[store].members.append(uid)
-                if not store:
-                    self.warnings.append(f"data store not recorded: {self.name(uid)} ({uid}) has no runsOn data store service")
+                    )
+                    continue
+                plain.append(uid)
             if container_uid and not drawable[group_index] and container_uid not in self.container_uids:
                 # D29: nothing is drawn for this group. A substrate that is a node stays a box; any other
                 # substrate has no node, so say plainly that it is not drawn.
@@ -945,7 +975,7 @@ class Model:
                     if zone and zone not in undeclared:
                         undeclared.append(zone)
             # D45: the container takes the zone lane of its first data component; 'not recorded' is always last (D40)
-            for store in sorted(stores.values(), key=lambda st: not st.uid):
+            for store in sorted(list(stores.values()) + product_runs, key=lambda st: not st.uid):
                 zone = zone_of.get(store.members[0], "")
                 for uid in store.members:  # a data component is never silently moved out of its zone (D9)
                     other = zone_of.get(uid, "")
@@ -1201,6 +1231,27 @@ class Model:
         if runs_on and runs_on == substrate:
             return None
         return runs_on if runs_on in self.catalog else ""
+
+    def _runs_on_definition(self, uid: str, substrate: str) -> str | None:
+        """The definition a placed product component runs on when that definition is not the group substrate.
+
+        The component is drawn inside that definition's container, inside the substrate box. A runsOn that names
+        the substrate itself stays a plain box, because the substrate container already draws that definition.
+        An instance runtime or host keeps today's plain box and the D8 conflict warning.
+        """
+        obj = self.catalog[uid]
+        if obj.get("type") != "product_component":
+            return None
+        runs_on = clean(obj.get("runsOn"))
+        if not runs_on or runs_on == substrate or runs_on not in self.catalog:
+            return None
+        try:
+            import deployment_pattern
+        except ImportError:
+            from framework.tools import deployment_pattern
+        if not deployment_pattern.is_definition_object(self.catalog[runs_on]):
+            return None
+        return runs_on
 
     def _caption(self, uid: str) -> str:
         names = self._other_patterns.get(uid, [])
@@ -1727,6 +1778,8 @@ def render_page(model: Model, dm: DiagramModel, back_link: str | None = None, ed
     ``back_link`` (D46) is a relative href that adds a ``Back to catalog`` link to the footer; it is set only by the browser generator.
     ``editable`` (D48) adds the edit script, the Export layout panel and container attributes on the boxes; only ``--editable`` sets it."""
     sdp = model.sdp
+    if back_link and str(back_link).startswith("../"):
+        dm.hosted_href_prefix = "../"
     marks: dict[str, list[list[str]]] = {}
     if editable:
         marks = drawn_order(model)
@@ -1840,6 +1893,7 @@ def diagram_of(model: Model) -> DiagramModel:
         pattern_lines_by_store=dict(model.pattern_lines_by_store),
         consumer_diagram=dict(model.consumer_diagram),
         device_ref=dict(model.device_ref),
+        hosted_href_prefix=getattr(model, "hosted_href_prefix", ""),
     )
 
 
@@ -3130,7 +3184,14 @@ def _node_svg(node: DiagramNode, x: int, y: int) -> str:
     )
 
 
-def _device_svg(node: DiagramNode, x: int, y: int, height: int, consumer: dict[str, Any]) -> str:
+def _hosted_href(href: str, prefix: str) -> str:
+    """Hosted-on links are written as index.html; diagrams/ pages sit one directory below the catalog."""
+    if prefix and href.startswith("index.html"):
+        return prefix + href
+    return href
+
+
+def _device_svg(node: DiagramNode, x: int, y: int, height: int, consumer: dict[str, Any], href_prefix: str = "") -> str:
     """An edge-device box, with the hosted-on link and the definition pattern when the product consumes it."""
     base = _node_svg(node, x, y)
     if height == LOGICAL_BOX_H and not consumer:
@@ -3139,7 +3200,7 @@ def _device_svg(node: DiagramNode, x: int, y: int, height: int, consumer: dict[s
     extra = ""
     line_y = y + LOGICAL_BOX_H + 2
     hosted = str(consumer.get("line") or "")
-    href = str(consumer.get("href") or "")
+    href = _hosted_href(str(consumer.get("href") or ""), href_prefix)
     if hosted:
         text = f'<text class="gl hosted-on-line" x="{x + 8}" y="{line_y}">{xml_text(hosted)}</text>'
         extra += f'<a class="hosted-on" href="{xml_text(href)}">{text}</a>' if href else text
@@ -3275,6 +3336,11 @@ def _wrap_to(text: str, width_px: int) -> list[str]:
             line = line[chars:]
         lines.append(line)
     return lines
+
+
+def _store_box_id(store: DiagramStore) -> str:
+    """Drawing id of a runsOn container. Data stores keep the definition uid; product-component copies are unique."""
+    return store.box_id or store.uid
 
 
 def _ordered_stores(stores: list[DiagramStore], positions: dict[str, int]) -> list[DiagramStore]:
@@ -3532,12 +3598,14 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
     and the container grows to hold it. Free bands between rows, between groups and around the outside
     lane's boxes are as tall as the tracks their runs need (D35). Deterministic (D15).
     """
+    href_prefix = getattr(model, "hosted_href_prefix", "") or ""
     by_uid = {n.uid: n for n in model.deployment_nodes}
     faces = {n.uid: entrance_keys(n) for n in model.deployment_nodes}
     outline = _deployment_outline(model)
     all_edges = model.deployment_edges if len(model.deployment_edges) == len(model.edges) else model.edges  # with port chains
     containers = {g.uid for _t, groups in outline for g in groups if g.uid}
     containers |= {st.uid for _t, groups in outline for g in groups for lane in g.lanes for st in lane.stores if st.uid}  # D45
+    containers |= {_store_box_id(st) for _t, groups in outline for g in groups for lane in g.lanes for st in lane.stores if _store_box_id(st)}
     # AC8: the edge device boxes of every drawn lane's device row. A device drawn only in its placing group's row has
     # no box of its own; its edges start or end at that row's box.
     for _t, groups in outline:
@@ -3748,12 +3816,13 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                                 lane_of[uid] = (lane_id, col)
                                 definition_uid = (getattr(model, "device_ref", {}) or {}).get(uid, "")
                                 consumer = (getattr(model, "consumer_diagram", {}) or {}).get(definition_uid) or {}
-                                node_svgs.append(_device_svg(by_uid[uid], bx, row_top, device_heights[col], consumer))
+                                node_svgs.append(_device_svg(by_uid[uid], bx, row_top, device_heights[col], consumer, href_prefix))
                         cursor2 = row_top + row_h
                         prev_row = list(device_row)
                     cursor2, prev_row = lay_rows(rows, lx + DEPLOY_PAD, cursor2, prev_row, lane_id)
                     for store in _ordered_stores(lane.stores, model.deployment_positions):  # D45
-                        above = band_at(cursor2, rise([store.uid]))
+                        box_id = _store_box_id(store)
+                        above = band_at(cursor2, rise([box_id or store.uid]))
                         for uid in prev_row:
                             if uid in pools and "bottom" not in pools[uid]:
                                 pools[uid]["bottom"] = above
@@ -3762,7 +3831,7 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                         consumer = (getattr(model, "consumer_diagram", {}) or {}).get(store.uid) or {}
                         pattern_lines = list(consumer.get("patternLines") or [])
                         hosted_line = str(consumer.get("line") or "")
-                        hosted_href = str(consumer.get("href") or "")
+                        hosted_href = _hosted_href(str(consumer.get("href") or ""), href_prefix)
                         hosted_extra = DEPLOY_LINE_H if hosted_line else 0
                         s_head = 18 + DEPLOY_LINE_H * (len(s_lines) - 1) + 6 + 13 + 8 + hosted_extra
                         inner: list[str] = []
@@ -3777,12 +3846,17 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                                 pools[uid]["bottom"] = s_below
                         pattern_top = s_below.hi
                         sh = pattern_top - sy + DEPLOY_LINE_H * len(pattern_lines) + (8 if pattern_lines else 0)
-                        first_store = bool(store.uid) and store.uid not in rects
+                        first_store = bool(box_id) and box_id not in rects
                         if first_store:
-                            rects[store.uid] = (sx, sy, sw, sh)
-                            pools[store.uid] = {"top": above}
-                            names[store.uid] = store.name
-                        chip_w = int(len(chip_label("data_store_service")) * 5.4) + 12
+                            rects[box_id] = (sx, sy, sw, sh)
+                            pools[box_id] = {"top": above}
+                            names[box_id] = store.name
+                            if store.uid and store.uid not in rects:
+                                rects[store.uid] = rects[box_id]
+                                pools[store.uid] = pools[box_id]
+                                names[store.uid] = store.name
+                        chip_type = store.chip_type or "data_store_service"
+                        chip_w = int(len(chip_label(chip_type)) * 5.4) + 12
                         captions.extend((sx + 10, sy + 18 + DEPLOY_LINE_H * k - 11, len(line) * DEPLOY_CHAR_W + 4, 12) for k, line in enumerate(s_lines))
                         if store.uid:
                             captions.append((sx + 10, sy + 18 + DEPLOY_LINE_H * (len(s_lines) - 1) + 6, chip_w, 13))
@@ -3792,8 +3866,8 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                         if store.uid:
                             chip_y = sy + 18 + DEPLOY_LINE_H * (len(s_lines) - 1) + 6
                             s_text += (
-                                f'<rect class="chip chip-{chip_key("data_store_service")}" x="{sx + 10}" y="{chip_y}" width="{chip_w}" height="13" rx="3"/>'
-                                f'<text class="chip-t" x="{sx + 16}" y="{chip_y + 10}">{xml_text(chip_label("data_store_service"))}</text>'
+                                f'<rect class="chip chip-{chip_key(chip_type)}" x="{sx + 10}" y="{chip_y}" width="{chip_w}" height="13" rx="3"/>'
+                                f'<text class="chip-t" x="{sx + 16}" y="{chip_y + 10}">{xml_text(chip_label(chip_type))}</text>'
                             )
                         if hosted_line:
                             hosted_y = sy + 18 + DEPLOY_LINE_H * (len(s_lines) - 1) + 6 + 13 + 8
@@ -3807,7 +3881,7 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                             s_text += f'<text class="gl pattern-line" x="{sx + 10}" y="{line_y}">{xml_text(pattern_line)}</text>'
                         s_cls = "group store" + (" dashed" if not store.uid else "")
                         s_cls += " ret" if store.life == "retired" else " dep" if store.life == "deprecated" else ""
-                        s_ident = f' data-id="{xml_text(store.uid)}"' if store.uid else ""
+                        s_ident = f' data-id="{xml_text(box_id)}"' if box_id else ""
                         node_svgs.append(
                             f'<g class="{s_cls}"{s_ident} data-group="{xml_text(store.name)}"><title>{xml_text(store.name)}</title>'
                             f'<rect class="grp" x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="6"/>{s_text}'
@@ -3815,7 +3889,7 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                             + "\n</g>"
                         )
                         cursor2 = sy + sh
-                        prev_row = [store.uid]
+                        prev_row = [box_id or store.uid]
                     below = band_at(cursor2, 0)
                     for uid in prev_row:
                         if uid in pools and "bottom" not in pools[uid]:
@@ -3850,7 +3924,7 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                 if substrate_hosted:
                     hosted_y = cap_y + DEPLOY_LINE_H * max(len(drawn_captions), 1)
                     hosted_text = f'<text class="gc hosted-on-line" x="{gx + 10}" y="{hosted_y}">{xml_text(substrate_hosted)}</text>'
-                    href = str(substrate_consumer.get("href") or "")
+                    href = _hosted_href(str(substrate_consumer.get("href") or ""), href_prefix)
                     texts += f'<a class="hosted-on" href="{xml_text(href)}">{hosted_text}</a>' if href else hosted_text
                 pattern_base = gy + group_h - DEPLOY_LINE_H * len(substrate_pattern) - 4
                 for line_index, pattern_line in enumerate(substrate_pattern):
@@ -4295,7 +4369,11 @@ def _render_single(args: argparse.Namespace) -> int:
     _print_warnings(model)
     stem = slug(str(model.sdp.get("name", "diagram")))
     output = args.output or Path(f"{stem}-architecture.html")
-    svgs = _svg_pair(diagram_of(model), stem) if args.svg_dir is not None else []
+    dm = diagram_of(model)
+    if output.parent.name == "diagrams" or (args.svg_dir is not None and args.svg_dir.name == "diagrams"):
+        dm.hosted_href_prefix = "../"
+        page = render_page(model, dm, editable=args.editable)
+    svgs = _svg_pair(dm, stem) if args.svg_dir is not None else []
     replaced = output.exists()
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -4347,6 +4425,8 @@ def _render_all(args: argparse.Namespace) -> int:
                 raise ValueError(f"output name {stem} is already used by another pattern")
             model = Model(catalog, pattern, args.placed_only)
             dm = diagram_of(model)
+            if args.output_dir.name == "diagrams" or (args.svg_dir is not None and args.svg_dir.name == "diagrams"):
+                dm.hosted_href_prefix = "../"
             page = render_page(model, dm)
             svgs = _svg_pair(dm, stem) if args.svg_dir is not None else []
             html_path = args.output_dir / f"{stem}.html"
