@@ -4263,7 +4263,7 @@ def rewrite_removed_uid_failures(workspace_root: Path, failures: list[str]) -> N
     for item in failures:
         replaced = item
         for uid, name in removed.items():
-            if uid in item:
+            if re.search(rf"(?<![0-9A-Za-z]){re.escape(uid)}(?![0-9A-Za-z])", item):
                 source = item.split(":", 1)[0]
                 replaced = f"{source}: {module_sync.REMOVED_BY_OWNER.format(uid=uid, name=name)}"
                 break

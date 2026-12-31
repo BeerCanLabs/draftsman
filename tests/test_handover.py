@@ -284,6 +284,28 @@ class HandoverTests(unittest.TestCase):
             impact.stderr,
         )
 
+    def test_first_handover_that_changes_definition_type_cannot_publish(self) -> None:
+        changed = dict(self.definition)
+        changed["type"] = "runtime_service"
+        changed["host"] = "01JEXAMP00-HS01"
+        changed.pop("setups", None)
+        changed.pop("deploymentPattern", None)
+        self.write_module("modules/postgres/.draft/definition.yaml", changed)
+        payload = self.pack_module()
+        baseline = self.gate_baseline(payload)
+        synced = self.receive(payload)
+        self.assertEqual(synced.status, "accepted", synced.message)
+        self.assertIn(
+            f"HANDOVER {POSTGRES_UID} synced copy differs from the central copy; the synced copy is now effective",
+            synced.warnings,
+        )
+        failed = run_validate(self.table)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn(f"runsOn must reference a DataStoreService (got '{POSTGRES_UID}')", failed.stdout)
+        gated = self.gate_check(synced, baseline)
+        self.assertNotEqual(gated.returncode, 0, gated.stdout + gated.stderr)
+        self.assertIn("runsOn must reference a DataStoreService", gated.stderr)
+
     def test_other_registration_cannot_take_the_uid(self) -> None:
         other_repo = self.root / "other"
         self.write_module("modules/postgres/.draft/definition.yaml", self.definition, repo=other_repo)

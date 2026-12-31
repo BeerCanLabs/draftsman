@@ -1870,6 +1870,8 @@ def record_validation_baseline(workspace: Path, payload: Mapping[str, Any], base
         handover = module_sync.handover_uid(registration)
         if handover:
             recorded["handoverUid"] = handover
+            recorded["handoverRegistration"] = str(registration.get("uid") or "")
+            recorded["modulePath"] = module_path
             recorded["handoverAlreadyCached"] = bool(
                 module_sync.cached_module_uid(workspace, registration)
                 or module_sync.removed_module_uid(workspace, registration)
@@ -1878,15 +1880,48 @@ def record_validation_baseline(workspace: Path, payload: Mapping[str, Any], base
     return recorded
 
 
+def first_handover_pin_failure(line: str, uid: str) -> bool:
+    """True for a serviceUses version-pin failure that names this handover uid as a whole token.
+
+    Setup-pin failures are not included: the same text appears when history was dropped and when
+    the module copy removed the setup, so those failures still block publish.
+    """
+    return "serviceUses pins version " in line and failure_mentions_uid(line, uid)
+
+
+def first_handover_sync(workspace: Path, result: Mapping[str, Any], baseline: Mapping[str, Any]) -> str | None:
+    """Handover uid when this result is the first accepted sync of that same registration."""
+    handover = str(baseline.get("handoverUid") or "")
+    module_path = str(baseline.get("modulePath") or "")
+    registration_uid = str(baseline.get("handoverRegistration") or "")
+    if not handover or not module_path or baseline.get("handoverAlreadyCached"):
+        return None
+    if str(result.get("repository") or "") != str(baseline.get("repository") or ""):
+        return None
+    if str(result.get("registration") or "") != registration_uid:
+        return None
+    try:
+        registration = find_registration(workspace, str(result.get("repository") or ""), module_path)
+    except SyncError:
+        return None
+    if str(registration.get("uid") or "") != registration_uid:
+        return None
+    if module_sync.handover_uid(registration) != handover:
+        return None
+    if module_sync.cached_module_uid(workspace, registration) != handover:
+        return None
+    return handover
+
+
 def gate_after_receive(workspace: Path, result: Mapping[str, Any], baseline_path: Path,
                        validate_log: Path | None = None) -> list[str]:
     """Allow publish when this payload adds no new validation failures.
 
     Pre-existing failures never block. A delete may add dangling references to a uid it released
     or, after handover, made unavailable; those are what the sync pull request is meant to report.
-    The first sync after handover may add pin failures when the module copy drops recorded history;
-    that sync is accepted, and the pull request reports those failures. Any other new failure
-    blocks publish.
+    The first sync after handover may add serviceUses version-pin failures when the module copy
+    drops recorded history; that sync is accepted, and the pull request reports those failures.
+    Setup-pin, type, ownership, and any other new failure still block publish.
     """
     if result.get("status") != "accepted":
         raise SyncError("only an accepted sync is gated")
@@ -1908,9 +1943,9 @@ def gate_after_receive(workspace: Path, result: Mapping[str, Any], baseline_path
         released = before_uids - workspace_uids(workspace)
         introduced = [line for line in introduced if not any(failure_mentions_uid(line, uid) for uid in released)]
     elif result.get("action") == "upsert":
-        handover = str(baseline.get("handoverUid") or "")
-        if handover and not baseline.get("handoverAlreadyCached"):
-            introduced = [line for line in introduced if not failure_mentions_uid(line, handover)]
+        handover = first_handover_sync(workspace, result, baseline)
+        if handover:
+            introduced = [line for line in introduced if not first_handover_pin_failure(line, handover)]
     if introduced:
         raise SyncError("this sync introduces validation failures:\n" + "\n".join(f"- {line}" for line in introduced))
     return after_failures

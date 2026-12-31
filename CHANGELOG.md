@@ -33,7 +33,7 @@
 - `team_ci.py preview` can pack a module registration with `--module-path`.
 - Removing a handover record after a sync leaves the kept central file valid. The last synced copy stays effective.
 - `team_ci.py handover-drift --base` reports DRIFT only when the change under review edits or deletes the kept central file. The drafting-table validation workflow fetches the history that comparison needs.
-- The receiver publishes an accepted handover delete even though the kept central file still names the uid, and publishes the first handover sync when dropped history introduces pin failures. The sync pull request reports those failures.
+- The receiver publishes an accepted handover delete even though the kept central file still names the uid, and publishes the first handover sync when dropped history introduces `serviceUses pins version` failures for that uid. Setup-pin, type, and other new failures still block publish. The sync pull request reports the allowed failures.
 
 ### Migration Notes
 
