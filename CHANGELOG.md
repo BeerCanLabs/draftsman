@@ -20,6 +20,7 @@
 - Definition pages and diagrams now have a place to show a service definition's cloud-neutral pattern, named setups, and the requirements each setup satisfies.
 - A data store definition that carries `deploymentPattern` is exempt from inherited `runtime-substrate`, and recording that requirement on the definition or a setup is a validation error.
 - An invalid base `deploymentPattern` is not drawn; the definition page and `generate_diagram.py --definition` show `Deployment pattern cannot be drawn: see validation errors`.
+- Structured `removesMembers` matches a member's effective role, including a role inherited from `internalComponents`. `patternVariants[].configuration` is rejected whenever it is present.
 
 ### Migration Notes
 

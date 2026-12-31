@@ -264,6 +264,7 @@ def _interaction_target(entry: dict[str, Any]) -> tuple[str, str] | None:
 def apply_pattern_variant(
     pattern: dict[str, Any],
     variant: dict[str, Any] | None,
+    internals: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Apply one variant: removals first, then additions."""
     result = {
@@ -292,7 +293,7 @@ def apply_pattern_variant(
                 group["members"] = [
                     member
                     for member in group["members"]
-                    if not _member_matches_removal(member, removal, group.get("name"))
+                    if not _member_matches_removal(member, removal, group.get("name"), internals)
                 ]
 
     removed_zones = {str(zone_id) for zone_id in (variant.get("removesZones") or []) if non_empty(zone_id)}
@@ -337,14 +338,19 @@ def apply_pattern_variant(
     return result
 
 
-def _member_matches_removal(member: dict[str, Any], removal: dict[str, Any], group_name: Any) -> bool:
+def _member_matches_removal(
+    member: dict[str, Any],
+    removal: dict[str, Any],
+    group_name: Any,
+    internals: dict[str, dict[str, Any]] | None = None,
+) -> bool:
     if str(member.get("ref")) != str(removal.get("ref")):
         return False
     if non_empty(removal.get("serviceGroup")) and str(group_name) != str(removal["serviceGroup"]):
         return False
     if non_empty(removal.get("role")):
-        recorded = str(member.get("role") or "")
-        if recorded != str(removal["role"]):
+        effective = _effective_role(member, internals or {})
+        if effective != str(removal["role"]):
             return False
     return True
 
@@ -581,9 +587,7 @@ def validate_deployment_pattern(
         if not isinstance(variant, dict):
             failures.append(f"{vctx}: variant must be a mapping")
             continue
-        if "configuration" in variant and "setup" not in variant:
-            failures.append(f"{vctx}: unknown key configuration")
-        for key in _unknown_keys(variant, VARIANT_KEYS | {"configuration"}):
+        for key in _unknown_keys(variant, VARIANT_KEYS):
             failures.append(f"{vctx}: unknown key {key}")
         setup_id = variant.get("setup")
         if is_blank(setup_id):
@@ -643,7 +647,7 @@ def validate_deployment_pattern(
                 for group in working_groups:
                     kept = []
                     for member in group["members"]:
-                        if _member_matches_removal(member, removal, group.get("name")):
+                        if _member_matches_removal(member, removal, group.get("name"), internals):
                             matched = True
                         else:
                             kept.append(member)
@@ -1721,7 +1725,11 @@ def build_definition_page(
                     break
             if setup_index is not None:
                 variant_invalid = any(f".patternVariants[{setup_index}]" in item or f"unknown setup {setup_id}" in item for item in probe)
-        applied = apply_pattern_variant(pattern, variant) if isinstance(pattern, dict) else None
+        applied = (
+            apply_pattern_variant(pattern, variant, _internal_index(obj))
+            if isinstance(pattern, dict)
+            else None
+        )
         if has_pattern and base_invalid:
             diagram = render_pattern_html(
                 obj, catalog, applied, error_text=f"Pattern for {setup_name} cannot be drawn: see validation errors"

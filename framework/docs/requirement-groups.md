@@ -182,6 +182,9 @@ composition closure. The SoftwareDeploymentPattern RequirementGroup governs
 the root deployment pattern, but every referenced deployable object brings its
 own RequirementGroups. A self-managed RuntimeService, DataStoreService,
 or NetworkService must satisfy `DRAFT Service Behavior /
-runtime-substrate` by referencing the Host Standard it runs on. If the Host is
-unknown, the Draftsman asks from the workspace's approved Host Standards or
-records the missing substrate as an unresolved DraftingSession question.
+runtime-substrate` by referencing the Host Standard it runs on, unless the
+definition carries `deploymentPattern`. A definition with a pattern is exempt
+from `runtime-substrate` because the consuming product chooses the host. If the
+Host is unknown and the requirement still applies, the Draftsman asks from the
+workspace's approved Host Standards or records the missing substrate as an
+unresolved DraftingSession question.

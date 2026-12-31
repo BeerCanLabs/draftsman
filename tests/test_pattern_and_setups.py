@@ -358,6 +358,58 @@ class PatternAndSetupsTests(unittest.TestCase):
         self.assertIn("Pattern for Multi-AZ cannot be drawn: see validation errors", text)
         self.assertNotIn("Host kind: container", text)
 
+    def test_removes_members_matches_inherited_role(self) -> None:
+        data = self.load_postgres()
+        data["deploymentPattern"]["patternVariants"][0] = {
+            "setup": "multi-az",
+            "removesMembers": [{"ref": "01JEXAMP00-TC01", "role": "database engine"}],
+            "addsMembers": [
+                {
+                    "ref": "01JEXAMP00-TC01",
+                    "role": "standby",
+                    "networkZone": "data",
+                    "serviceGroup": "database",
+                }
+            ],
+        }
+        self.write_postgres(data)
+        result = run_validate(self.workspace)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("removesMembers matches nothing", result.stdout)
+
+        out = Path(self._tmp.name) / "site"
+        subprocess.run(
+            [
+                sys.executable,
+                str(BROWSER),
+                "--workspace",
+                str(self.workspace),
+                "--output",
+                str(out / "index.html"),
+                "--skip-validation",
+                "--skip-user-manual",
+                "--refresh-shell",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        payload = (out / "assets" / "browser-data.js").read_text(encoding="utf-8")
+        browser = json.loads(payload[payload.index("{") : payload.rindex("}") + 1])
+        postgres = next(item for item in browser["objects"] if item["uid"] == "01JEXAMP00-PG01")
+        multi = next(item for item in postgres["definitionPage"]["setups"] if item["id"] == "multi-az")
+        self.assertIn("PostgreSQL engine: standby", multi["diagramHtml"])
+        self.assertNotIn("PostgreSQL engine: database engine", multi["diagramHtml"])
+
+    def test_pattern_variant_configuration_key_is_rejected(self) -> None:
+        data = self.load_postgres()
+        data["deploymentPattern"]["patternVariants"][0]["configuration"] = "multi-az"
+        self.write_postgres(data)
+        result = run_validate(self.workspace)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unknown key configuration", result.stdout)
+
     def test_generate_diagram_writes_base_and_setup_diagrams(self) -> None:
         output = Path(self._tmp.name) / "postgres.html"
         result = subprocess.run(
