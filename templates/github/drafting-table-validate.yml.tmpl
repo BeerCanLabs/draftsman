@@ -34,3 +34,6 @@ jobs:
 
       - name: Warn about orphaned module caches
         run: python3 .draft/framework/tools/team_ci.py orphans --workspace .
+
+      - name: Warn about handed-over definition drift
+        run: python3 .draft/framework/tools/team_ci.py handover-drift --workspace . --base "${{ github.event.pull_request.base.sha }}"

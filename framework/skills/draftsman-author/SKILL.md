@@ -45,7 +45,9 @@ The caller is always the relationship's `source`. Omit `flow` (`outbound` is the
 
 ## Module service definitions
 
-A Draft Admin writes each module registration in the drafting table. `kind` is `service_definition` or `reference_architecture`, and `sdpManifest.path` is that module's `.draft` folder. Several modules in one repository register separately. The module keeps `definition.yaml` (or `reference-architecture.yaml`) in its own `.draft` folder, with `serviceRole: definition` written on a service definition. The owning repository sets `lifecycleStatus`, including `preferred` (in invest). Before changing a synced definition, run `draft impact` on its uid. Do not invent a central copy of a definition the module already owns. Handover of a centrally written definition is a later change; leave `handover` off unless a Draft Admin is recording that later contract.
+A Draft Admin writes each module registration in the drafting table. `kind` is `service_definition` or `reference_architecture`, and `sdpManifest.path` is that module's `.draft` folder. Several modules in one repository register separately. The module keeps `definition.yaml` (or `reference-architecture.yaml`) in its own `.draft` folder, with `serviceRole: definition` written on a service definition. The owning repository sets `lifecycleStatus`, including `preferred` (in invest). Before changing a synced definition, run `draft impact` on its uid. Do not invent a central copy of a definition the module already owns.
+
+To hand a centrally written definition to its module, record `handover.uids` with that one uid on the module registration. Keep the uid. Copy `definitionVersion` and the changelog, including earlier stored setups and requirement satisfactions, into the module manifest so pinned products stay unchanged. Leave the central file in place. The first sync may differ in content; the uid must match. After handover, later central edits that differ from the synced copy are a DRIFT warning. Do not delete the central file as part of handover.
 
 ## Onboarding a product
 

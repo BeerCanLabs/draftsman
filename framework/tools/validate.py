@@ -194,7 +194,7 @@ def discover_workspace_yaml_files(workspace_root: Path) -> list[Path]:
                 continue
             seen.add(resolved)
             files.append(path)
-    return sorted(module_sync.filter_loaded_cache_files(files, workspace_root))
+    return sorted(module_sync.filter_loaded_workspace_files(files, workspace_root))
 
 
 def display_path(path: Path) -> str:
@@ -4147,18 +4147,22 @@ def validate_module_registration_workspace(
             )
 
     owners = module_cache_uid_owners(workspace_root)
-    for path, obj in objects.items():
-        if not isinstance(obj, dict) or not obj.get("uid"):
+    for uid, name in module_sync.handover_owner_names(workspace_root).items():
+        owners.setdefault(uid, name)
+    for uid, name in module_sync.removed_uid_owners(workspace_root).items():
+        owners.setdefault(uid, name)
+    # Kept central files are not loaded, so scan them from disk for ownership.
+    for path, obj in module_sync.catalog_objects(workspace_root):
+        uid = str(obj.get("uid") or "")
+        if not uid:
             continue
-        source = _source_path(path)
-        try:
-            source.resolve().relative_to((workspace_root / "catalog").resolve())
-        except ValueError:
-            continue
-        uid = str(obj["uid"])
         owner = owners.get(uid)
-        if owner:
-            failures.append(f"{source}: uid {uid} is owned by registration \"{owner}\"")
+        if not owner:
+            continue
+        if module_sync.kept_handover_central_file(workspace_root, path, uid):
+            continue
+        failures.append(f"{path}: uid {uid} is owned by registration \"{owner}\"")
+    validate_handover_records(objects, workspace_root, failures)
 
     claimed = module_sync.claimed_module_folders(workspace_root)
     for folder in module_sync.orphaned_module_cache_dirs(workspace_root):
@@ -4181,6 +4185,92 @@ def validate_module_registration_workspace(
             warnings.append(
                 f"{cached_other.relative_to(workspace_root).as_posix()}: does not match kind {kind} of registration \"{registration.get('name')}\""
             )
+
+
+def validate_handover_records(
+    objects: dict[Path, dict[str, Any]],
+    workspace_root: Path,
+    failures: list[str],
+) -> None:
+    """Handover uid uniqueness, central identity, kind match, and cached-uid match."""
+    workspace_config = {}
+    config_path = workspace_root / ".draft" / "workspace.yaml"
+    if config_path.is_file():
+        try:
+            loaded = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+            if isinstance(loaded, dict):
+                workspace_config = loaded
+        except Exception:  # noqa: BLE001
+            workspace_config = {}
+    seen: dict[str, Path] = {}
+    registrations: list[tuple[Path, dict[str, Any]]] = []
+    for path, obj in objects.items():
+        if isinstance(obj, dict) and obj.get("type") == "product_registration":
+            registrations.append((_source_path(path), obj))
+    for path, obj in module_sync.load_registrations(workspace_root):
+        if not any(existing.resolve() == path.resolve() for existing, _ in registrations):
+            registrations.append((path, obj))
+
+    for path, obj in registrations:
+        raw = module_sync.handover_uids(obj)
+        if raw is None:
+            continue
+        if len(raw) != 1 or not raw[0]:
+            continue
+        if len(set(raw)) != len(raw):
+            failures.append(f"{path}: {module_sync.EMPTY_HANDOVER_MESSAGE}")
+            continue
+        uid = raw[0]
+        if uid in seen:
+            failures.append(f"{path}: handover uid {uid} is already listed on {seen[uid]}")
+            failures.append(f"{seen[uid]}: handover uid {uid} is already listed on {path}")
+        else:
+            seen[uid] = path
+        cached = module_sync.cached_module_uid(workspace_root, obj)
+        if cached and cached != uid:
+            failures.append(
+                f"{path}: handover uid {uid} does not match the uid {cached} already synced by this registration"
+            )
+        synced = bool(cached == uid or module_sync.removed_module_uid(workspace_root, obj) == uid)
+        found = module_sync.find_central_object(workspace_root, uid)
+        if not synced and found is None:
+            failures.append(f"{path}: handover uid {uid} is not in the central catalog")
+            continue
+        if found is None:
+            continue
+        central_path, central = found
+        kind = module_sync.registration_kind(obj)
+        if kind == module_sync.KIND_REFERENCE_ARCHITECTURE:
+            if central.get("type") != "reference_architecture":
+                failures.append(
+                    f"{path}: handover uid {uid} is not a reference architecture"
+                )
+        elif kind == module_sync.KIND_SERVICE_DEFINITION:
+            if central.get("type") not in module_sync.DEFINITION_TYPES or not module_sync.object_is_definition(
+                central, central_path, workspace_root
+            ):
+                failures.append(
+                    f"{path}: handover uid {uid} is not a service definition"
+                )
+        _ = workspace_config
+
+
+def rewrite_removed_uid_failures(workspace_root: Path, failures: list[str]) -> None:
+    removed = module_sync.removed_uid_owners(workspace_root)
+    if not removed:
+        return
+    rewritten: list[str] = []
+    for item in failures:
+        replaced = item
+        for uid, name in removed.items():
+            if uid in item:
+                source = item.split(":", 1)[0]
+                replaced = f"{source}: {module_sync.REMOVED_BY_OWNER.format(uid=uid, name=name)}"
+                break
+        rewritten.append(replaced)
+    failures[:] = rewritten
+    # Also report references that other checks phrase differently.
+    # The rewrite above covers the unknown-object messages validate.py already emits.
 
 
 def module_cache_uid_owners(workspace_root: Path) -> dict[str, str]:
@@ -6374,6 +6464,7 @@ def main(argv: list[str] | None = None) -> int:
     use_baseline = args.write_baseline or not args.no_baseline
     baseline = load_baseline(workspace_root, failures) if use_baseline else {}
     apply_ratchet(ratchet_violations, baseline, use_baseline, failures, warnings)
+    rewrite_removed_uid_failures(workspace_root, failures)
 
     failing_paths = {entry.split(":", 1)[0] for entry in failures}
 

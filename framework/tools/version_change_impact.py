@@ -406,6 +406,16 @@ def collect_impact(
     warnings: list[str] = []
     stderr: list[str] = []
     if definition is None:
+        import module_sync
+
+        removed = module_sync.removed_uid_owners(Path(workspace.get("workspace_root") or "."))
+        if definition_uid in removed:
+            name = removed[definition_uid]
+            return {
+                "error": f'ERROR {definition_uid} was removed by its owning registration "{name}"',
+                "exit": 1,
+                "stderr": stderr,
+            }
         return {"error": f"ERROR unknown uid {definition_uid}", "exit": 1, "stderr": stderr}
     if not is_impact_definition(
         definition,

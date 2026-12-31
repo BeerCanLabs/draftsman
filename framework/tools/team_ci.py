@@ -69,6 +69,32 @@ def default_run(args: List[str], input: Optional[str] = None, cwd: Optional[Path
     return subprocess.run(args, input=input, cwd=cwd, capture_output=True, text=True, check=False)
 
 
+def _previous_centrals(workspace: Path, base: str, run: Run) -> Dict[str, Optional[Dict[str, Any]]]:
+    """Central catalog objects at ``base``, keyed by uid. Missing git history yields no change filter."""
+    import yaml
+    import module_sync
+
+    previous: Dict[str, Optional[Dict[str, Any]]] = {}
+    listed = run(["git", "ls-tree", "-r", "--name-only", base, "--", "catalog"], cwd=workspace)
+    if listed.returncode != 0:
+        return {uid: None for uid in module_sync.handover_owner_names(workspace)}
+    for relative in (listed.stdout or "").splitlines():
+        if not relative.endswith((".yaml", ".yml")):
+            continue
+        shown = run(["git", "show", f"{base}:{relative}"], cwd=workspace)
+        if shown.returncode != 0:
+            continue
+        try:
+            data = yaml.safe_load(shown.stdout or "")
+        except yaml.YAMLError:
+            continue
+        if isinstance(data, dict) and data.get("uid"):
+            previous[str(data["uid"])] = data
+    for uid in module_sync.handover_owner_names(workspace):
+        previous.setdefault(uid, None)
+    return previous
+
+
 class CiError(RuntimeError):
     pass
 
@@ -351,8 +377,22 @@ def main(argv: Optional[List[str]] = None, run: Run = default_run) -> int:
     o = sub.add_parser("orphans", help="warn about module cache folders that no registration matches")
     o.add_argument("--workspace", type=Path, default=Path("."))
     o.add_argument("--summary")
+    h = sub.add_parser("handover-drift", help="warn when a handed-over central definition differs from its synced copy")
+    h.add_argument("--workspace", type=Path, default=Path("."))
+    h.add_argument("--base", default="", help="git commit before the change under review")
+    h.add_argument("--summary")
     args = parser.parse_args(argv)
     try:
+        if args.command == "handover-drift":
+            import module_sync
+            previous = None
+            if args.base:
+                previous = _previous_centrals(args.workspace, args.base, run)
+            warnings = module_sync.handover_drift_warnings(args.workspace, previous)
+            for text in warnings:
+                print(text)
+            _append(args.summary, "## DRAFT handover drift\n\n" + ("\n".join(warnings) or "None.") + "\n")
+            return 0
         if args.command == "orphans":
             warnings = []
             for folder in module_sync.orphaned_module_cache_dirs(args.workspace):

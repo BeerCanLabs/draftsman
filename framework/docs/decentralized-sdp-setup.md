@@ -195,7 +195,17 @@ The sender workflow checks out the drafting table, plans which active registrati
 
 An explicit module delete removes only that module's cache folder. Without a handover, that delete releases the uid. The receiver still opens or updates the sync pull request when consumers still reference that uid. `validate.py` on that pull request reports the dangling references, and a person resolves them before merge. A refused module payload leaves the previously cached copy in place. A module cache folder that no registration matches is orphaned: it is not loaded, and `team_ci.py orphans` warns without deleting it.
 
-Handover of a centrally written definition to its module is a later change. The registration may already carry `handover.uids` as the shape that change will use.
+## Handover
+
+A Draft Admin records `handover.uids` on the module registration with the one centrally written uid that registration now owns. The uid does not change. Until the first successful sync, the central catalog file stays effective. After that sync, the copy in the module cache folder is effective for validation, the browser, diagrams, `draft impact` and references. The central file stays in place and is not loaded as a second object. Receive checks that ownership against the cache from an open sync pull request, the same way it checks other module uids, so a later payload sees a handover sync that is published and not yet merged.
+
+The module copy should carry the central definition's `definitionVersion` and changelog, including setups, requirement satisfactions and deployment pattern stored in earlier entries, so products pinned to an earlier version keep seeing what they pinned. Carrying that history is expected. The first sync is still accepted when content differs: the uid must match, and a differing copy is stored with the warning `HANDOVER <uid> synced copy differs from the central copy; the synced copy is now effective`. A central definition that omits `serviceRole` because its folder makes it a definition counts as `serviceRole: definition`, so a module copy that only adds that field gives no warning. Later syncs are normal version changes.
+
+A suspended registration keeps ownership. An existing synced copy stays effective; if there is none, the central file stays effective. `action: delete` before the first sync removes nothing. After a successful sync, delete keeps ownership: the uid is unavailable, the central file does not become effective again, and references fail with `<uid> was removed by its owning registration "<name>"`. Restoring the manifest and syncing makes the uid available again.
+
+Removing the handover record after a sync leaves the last synced copy effective. The next sync of that uid is refused as already owned by the central catalog. If the module had already deleted the definition, the uid stays unavailable. Deleting the registration orphans its cache folder and makes the central file effective again. To move a handed-over definition to another module, delete the first registration, record the handover on the second, and sync it.
+
+After the first sync, `team_ci.py handover-drift` warns `DRIFT <uid> central copy differs from the copy synced by <registration name>` when a change edits or deletes the central file so that it differs from the synced copy, and exits 0. Moving or renaming the central file within the catalog without changing content is not drift. There is no drift before the first sync, after the module has deleted the definition, or after the handover record is removed. Deleting the central file after handover is drift, not a validation error.
 
 ## Payload Format
 

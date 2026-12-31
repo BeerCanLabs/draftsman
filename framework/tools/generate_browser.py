@@ -153,9 +153,12 @@ def loaded_yaml_files(workspace_root: Path, root: Path, folder_names: list[str] 
     import module_sync
 
     files = discover_yaml_files(root, folder_names)
+    catalog = workspace_root / "catalog"
     cache = workspace_root / ".draft" / "external_sdps"
-    if cache.exists() and root.resolve() == cache.resolve():
-        return module_sync.filter_loaded_cache_files(files, workspace_root)
+    if (cache.exists() and root.resolve() == cache.resolve()) or (
+        catalog.exists() and root.resolve() == catalog.resolve()
+    ):
+        return module_sync.filter_loaded_workspace_files(files, workspace_root)
     return files
 
 
