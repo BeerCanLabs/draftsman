@@ -1100,6 +1100,11 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                 "existsInCatalog": True,
                 "definitionVersion": deployment_pattern.display_version(obj.get("definitionVersion"))
                 if obj.get("definitionVersion")
+                and deployment_pattern.is_definition_object(
+                    obj,
+                    path=Path(str(obj["_source"])) if obj.get("_source") else None,
+                    workspace_root=workspace_root,
+                )
                 else "",
                 "definitionPage": deployment_pattern.build_definition_page(
                     obj,
@@ -1107,6 +1112,8 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                     requirement_groups,
                     active_group_ids,
                     require_disposition,
+                    path=Path(str(obj["_source"])) if obj.get("_source") else None,
+                    workspace_root=workspace_root,
                 )
                 if obj.get("type") in deployment_pattern.DEFINITION_TYPES
                 else None,

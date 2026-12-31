@@ -5168,7 +5168,7 @@ function definitionPatternMarkup(object) {
       </table>
     </section>
   ` : '';
-  if (!page.showDeploymentPattern && !setupPanels && !changelogTable) return '';
+  if (!page.showDeploymentPattern && !page.showRequirementsTable && !setupPanels && !changelogTable) return '';
   return `
     ${page.showDeploymentPattern ? `
       <section class="section-card">
@@ -5176,7 +5176,12 @@ function definitionPatternMarkup(object) {
         ${page.basePatternHtml || ''}
         ${page.definitionTableHtml ? `<h4>Requirements satisfied</h4>${page.definitionTableHtml}` : ''}
       </section>
-    ` : ''}
+    ` : (page.definitionTableHtml ? `
+      <section class="section-card">
+        <h3>Requirements satisfied</h3>
+        ${page.definitionTableHtml}
+      </section>
+    ` : '')}
     ${setupPanels}
     ${changelogTable}
   `;

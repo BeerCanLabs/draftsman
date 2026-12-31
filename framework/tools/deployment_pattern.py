@@ -168,12 +168,75 @@ def carries_deployment_pattern(obj: dict[str, Any]) -> bool:
     return "deploymentPattern" in obj and obj.get("deploymentPattern") is not None
 
 
-def current_setups(obj: dict[str, Any]) -> list[dict[str, Any]]:
+def object_source_path(obj: dict[str, Any]) -> Path | None:
+    source = obj.get("_source")
+    if not source:
+        return None
+    return Path(str(source))
+
+
+def resolved_service_role(
+    obj: dict[str, Any],
+    *,
+    role: str | None = None,
+    path: Path | None = None,
+    workspace_config: dict[str, Any] | None = None,
+    workspace_root: Path | None = None,
+    service_role_fn: Any = None,
+) -> str:
+    if role in ("definition", "instance"):
+        return str(role)
+    declared = obj.get("serviceRole")
+    if declared in ("definition", "instance"):
+        return str(declared)
+    use_path = path or object_source_path(obj)
+    if use_path is None:
+        # Shared-services catalogs often omit serviceRole; without a path, keep
+        # the definition default used when reading legacy deploymentConfigurations.
+        return "definition"
+    return effective_service_role(obj, use_path, workspace_config, workspace_root, service_role_fn)
+
+
+def is_definition_object(
+    obj: dict[str, Any],
+    *,
+    path: Path | None = None,
+    workspace_config: dict[str, Any] | None = None,
+    workspace_root: Path | None = None,
+    service_role_fn: Any = None,
+) -> bool:
+    return obj.get("type") in DEFINITION_TYPES and resolved_service_role(
+        obj,
+        path=path,
+        workspace_config=workspace_config,
+        workspace_root=workspace_root,
+        service_role_fn=service_role_fn,
+    ) == "definition"
+
+
+def current_setups(
+    obj: dict[str, Any],
+    *,
+    role: str | None = None,
+    path: Path | None = None,
+    workspace_config: dict[str, Any] | None = None,
+    workspace_root: Path | None = None,
+    service_role_fn: Any = None,
+) -> list[dict[str, Any]]:
     setups = obj.get("setups")
     if isinstance(setups, list):
         return [entry for entry in setups if isinstance(entry, dict)]
+    if resolved_service_role(
+        obj,
+        role=role,
+        path=path,
+        workspace_config=workspace_config,
+        workspace_root=workspace_root,
+        service_role_fn=service_role_fn,
+    ) != "definition":
+        return []
     legacy = obj.get("deploymentConfigurations")
-    if isinstance(legacy, list) and obj.get("serviceRole") != "instance":
+    if isinstance(legacy, list):
         return [entry for entry in legacy if isinstance(entry, dict)]
     return []
 
@@ -595,7 +658,7 @@ def validate_deployment_pattern(
         else:
             setup_text = str(setup_id)
             if setup_text in seen_setups:
-                failures.append(f"{context}: two variants for setup {setup_text}")
+                failures.append(f"{vctx}: two variants for setup {setup_text}")
             seen_setups.add(setup_text)
             if setup_text not in setup_ids:
                 failures.append(f"{path}: ERROR patternVariants: unknown setup {setup_text}")
@@ -1462,7 +1525,13 @@ def validate_definition_fields(
     if carries_deployment_pattern(obj):
         validate_deployment_pattern(obj, path, catalog, setup_ids, failures)
         recorded_entries = list(obj.get("requirementImplementations") or [])
-        for setup in current_setups(obj):
+        for setup in current_setups(
+            obj,
+            path=path,
+            workspace_config=workspace_config,
+            workspace_root=workspace_root,
+            service_role_fn=service_role_fn,
+        ):
             recorded_entries.extend(setup.get("requirementImplementations") or [])
         for entry in recorded_entries:
             if not isinstance(entry, dict):
@@ -1656,13 +1725,20 @@ def collect_pattern_failures(obj: dict[str, Any], catalog: dict[str, dict[str, A
     failures: list[str] = []
     if not carries_deployment_pattern(obj):
         return failures
-    setup_ids = {str(setup.get("id")) for setup in current_setups(obj) if non_empty(setup.get("id"))}
+    setup_ids = {
+        str(setup.get("id"))
+        for setup in current_setups(obj, path=object_source_path(obj))
+        if non_empty(setup.get("id"))
+    }
     validate_deployment_pattern(obj, Path("."), catalog, setup_ids, failures)
     return failures
 
 
 def base_pattern_invalid(failures: list[str]) -> bool:
-    return any("deploymentPattern" in item and ".patternVariants" not in item for item in failures)
+    return any(
+        "deploymentPattern" in item and "patternVariants" not in item
+        for item in failures
+    )
 
 
 def build_definition_page(
@@ -1672,11 +1748,28 @@ def build_definition_page(
     active_group_ids: set[str],
     require_disposition: bool,
     failures: list[str] | None = None,
+    *,
+    path: Path | None = None,
+    workspace_config: dict[str, Any] | None = None,
+    workspace_root: Path | None = None,
+    service_role_fn: Any = None,
 ) -> dict[str, Any] | None:
-    if obj.get("type") not in DEFINITION_TYPES:
+    if not is_definition_object(
+        obj,
+        path=path,
+        workspace_config=workspace_config,
+        workspace_root=workspace_root,
+        service_role_fn=service_role_fn,
+    ):
         return None
     has_pattern = carries_deployment_pattern(obj)
-    setups = current_setups(obj)
+    setups = current_setups(
+        obj,
+        path=path,
+        workspace_config=workspace_config,
+        workspace_root=workspace_root,
+        service_role_fn=service_role_fn,
+    )
     has_setups = bool(setups) or (isinstance(obj.get("setups"), list))
     version = display_version(obj.get("definitionVersion")) if non_empty(obj.get("definitionVersion")) else ""
     if not has_pattern and not has_setups and not version and not obj.get("changelog"):
@@ -1723,8 +1816,19 @@ def build_definition_page(
                 if isinstance(item, dict) and str(item.get("setup")) == setup_id:
                     setup_index = index
                     break
-            if setup_index is not None:
-                variant_invalid = any(f".patternVariants[{setup_index}]" in item or f"unknown setup {setup_id}" in item for item in probe)
+            matching_indexes = [
+                index
+                for index, item in enumerate(pattern.get("patternVariants") or [])
+                if isinstance(item, dict) and str(item.get("setup")) == setup_id
+            ]
+            if len(matching_indexes) > 1:
+                variant_invalid = True
+            elif matching_indexes:
+                setup_index = matching_indexes[0]
+                variant_invalid = any(
+                    f".patternVariants[{setup_index}]" in item or f"unknown setup {setup_id}" in item
+                    for item in probe
+                )
         applied = (
             apply_pattern_variant(pattern, variant, _internal_index(obj))
             if isinstance(pattern, dict)
@@ -1768,10 +1872,11 @@ def build_definition_page(
                 }
             )
 
-    show_section = has_pattern or has_setups or bool(visible_definition_rows)
+    show_section = has_pattern or has_setups
     return {
         "version": version,
         "showDeploymentPattern": show_section,
+        "showRequirementsTable": bool(visible_definition_rows),
         "basePatternHtml": base_html,
         "definitionTableHtml": _table_html(visible_definition_rows, setup=False) if visible_definition_rows else "",
         "setups": setup_panels,
@@ -1783,8 +1888,20 @@ def render_definition_diagram_page(
     obj: dict[str, Any],
     catalog: dict[str, dict[str, Any]],
     failures: list[str] | None = None,
+    *,
+    path: Path | None = None,
+    workspace_root: Path | None = None,
 ) -> str:
-    page = build_definition_page(obj, catalog, {}, set(), False, failures)
+    page = build_definition_page(
+        obj,
+        catalog,
+        {},
+        set(),
+        False,
+        failures,
+        path=path,
+        workspace_root=workspace_root,
+    )
     title = str(obj.get("name") or obj.get("uid") or "definition")
     sections = [f"<h1>{html.escape(title)}: base pattern</h1>"]
     if page:

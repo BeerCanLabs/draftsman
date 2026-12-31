@@ -1,0 +1,26 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-PG06
+type: data_store_service
+name: PostgreSQL declared instance
+deliveryModel: self-managed
+serviceRole: instance
+catalogStatus: incomplete
+lifecycleStatus: candidate
+productName: PostgreSQL
+productVersion: "16"
+primaryTechnologyComponent: 01JEXAMP00-TC01
+host: 01JEXAMP00-HS01
+deploymentConfigurations:
+  - id: single-zone
+    name: Single-zone
+    description: One database node in one zone
+requirementImplementations:
+  - requirementGroup: 01JEXAMP00-RG01
+    requirementId: encryption-at-rest
+    status: satisfied
+    mechanism: decisionRecord
+    key: encryption.atRest
+    notes: Storage volumes and backups are encrypted with managed keys
+decisionRecords:
+  - ref: 01JEXAMP00-DR01
+    key: encryption.atRest

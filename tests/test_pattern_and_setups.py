@@ -410,6 +410,107 @@ class PatternAndSetupsTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("unknown key configuration", result.stdout)
 
+    def render_browser(self, workspace: Path) -> dict:
+        out = Path(self._tmp.name) / f"site-{workspace.name}"
+        subprocess.run(
+            [
+                sys.executable,
+                str(BROWSER),
+                "--workspace",
+                str(workspace),
+                "--output",
+                str(out / "index.html"),
+                "--skip-validation",
+                "--skip-user-manual",
+                "--refresh-shell",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        payload = (out / "assets" / "browser-data.js").read_text(encoding="utf-8")
+        return json.loads(payload[payload.index("{") : payload.rindex("}") + 1])
+
+    def test_duplicate_variant_does_not_hide_base_or_other_setups(self) -> None:
+        data = self.load_postgres()
+        data["deploymentPattern"]["patternVariants"].append(
+            {
+                "setup": "multi-az",
+                "addsMembers": [
+                    {
+                        "ref": "01JEXAMP00-TC01",
+                        "role": "standby",
+                        "networkZone": "data",
+                        "serviceGroup": "database",
+                    }
+                ],
+            }
+        )
+        self.write_postgres(data)
+        result = run_validate(self.workspace)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("two variants for setup multi-az", result.stdout)
+        self.assertIn(".patternVariants", result.stdout)
+
+        browser = self.render_browser(self.workspace)
+        postgres = next(item for item in browser["objects"] if item["uid"] == "01JEXAMP00-PG01")
+        page = postgres["definitionPage"]
+        self.assertIn("Host kind: container", page["basePatternHtml"])
+        self.assertNotIn("Deployment pattern cannot be drawn: see validation errors", page["basePatternHtml"])
+        single = next(item for item in page["setups"] if item["id"] == "single-zone")
+        multi = next(item for item in page["setups"] if item["id"] == "multi-az")
+        self.assertIn("Host kind: container", single["diagramHtml"])
+        self.assertNotIn("cannot be drawn", single["diagramHtml"])
+        self.assertIn("Pattern for Multi-AZ cannot be drawn: see validation errors", multi["diagramHtml"])
+
+        diagram = Path(self._tmp.name) / "duplicate-variant.html"
+        rendered = subprocess.run(
+            [
+                sys.executable,
+                str(DIAGRAM),
+                "--workspace",
+                str(self.workspace),
+                "--definition",
+                "PostgreSQL Database",
+                "--output",
+                str(diagram),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        self.assertEqual(rendered.returncode, 0, rendered.stderr)
+        text = diagram.read_text(encoding="utf-8")
+        self.assertIn("Host kind: container", text)
+        self.assertNotIn("Deployment pattern cannot be drawn: see validation errors", text)
+        self.assertIn("Pattern for Multi-AZ cannot be drawn: see validation errors", text)
+
+    def test_instances_do_not_get_definition_pages(self) -> None:
+        browser = self.render_browser(FIXTURE)
+        declared = next(item for item in browser["objects"] if item["uid"] == "01JEXAMP00-PG06")
+        inferred = next(item for item in browser["objects"] if item["uid"] == "01JEXAMP00-PG07")
+        self.assertIsNone(declared["definitionPage"])
+        self.assertIsNone(inferred["definitionPage"])
+        self.assertEqual(declared["definitionVersion"], "")
+        browser_js = (REPO_ROOT / "framework" / "browser" / "draft-browser.js").read_text(encoding="utf-8")
+        self.assertIn("object.definitionPage ? '' : deploymentConfigurationsMarkup(object)", browser_js)
+
+        result = run_validate(FIXTURE)
+        self.assertNotIn("deprecated field deploymentConfigurations on 01JEXAMP00-PG07", result.stdout)
+
+    def test_definition_without_pattern_or_setups_shows_table_only(self) -> None:
+        browser = self.render_browser(FIXTURE)
+        definition = next(item for item in browser["objects"] if item["uid"] == "01JEXAMP00-PG05")
+        page = definition["definitionPage"]
+        self.assertFalse(page["showDeploymentPattern"])
+        self.assertTrue(page["showRequirementsTable"])
+        self.assertEqual(page["basePatternHtml"], "")
+        self.assertIn("encryption-at-rest", page["definitionTableHtml"])
+        self.assertEqual(page["setups"], [])
+        browser_js = (REPO_ROOT / "framework" / "browser" / "draft-browser.js").read_text(encoding="utf-8")
+        self.assertIn("<h3>Requirements satisfied</h3>", browser_js)
+
     def test_generate_diagram_writes_base_and_setup_diagrams(self) -> None:
         output = Path(self._tmp.name) / "postgres.html"
         result = subprocess.run(

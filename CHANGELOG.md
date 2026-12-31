@@ -21,6 +21,7 @@
 - A data store definition that carries `deploymentPattern` is exempt from inherited `runtime-substrate`, and recording that requirement on the definition or a setup is a validation error.
 - An invalid base `deploymentPattern` is not drawn; the definition page and `generate_diagram.py --definition` show `Deployment pattern cannot be drawn: see validation errors`.
 - Structured `removesMembers` matches a member's effective role, including a role inherited from `internalComponents`. `patternVariants[].configuration` is rejected whenever it is present.
+- A variant error stays on that setup's panel and does not hide the base pattern. Definition pages are built only for definitions, including when instance role is inferred from location. A definition with neither `deploymentPattern` nor `setups` shows its Requirements satisfied table without an empty pattern diagram.
 
 ### Migration Notes
 

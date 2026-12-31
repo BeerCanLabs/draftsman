@@ -4313,7 +4313,12 @@ def _render_definition(args: argparse.Namespace) -> int:
         print(f"error: expected one service definition matching {args.definition}", file=sys.stderr)
         return 1
     obj = matches[0]
-    page = deployment_pattern.render_definition_diagram_page(obj, catalog)
+    page = deployment_pattern.render_definition_diagram_page(
+        obj,
+        catalog,
+        path=Path(str(obj.get("_source") or "")),
+        workspace_root=args.workspace,
+    )
     stem = re.sub(r"[^a-z0-9]+", "-", str(obj.get("name") or obj.get("uid")).lower()).strip("-")
     output = args.output or Path(f"{stem}-definition-pattern.html")
     output.parent.mkdir(parents=True, exist_ok=True)
