@@ -147,6 +147,11 @@ Always-on requirement groups are applied by object type. Workspace-mode groups
 are applied only when activated and claimed by the object, or when strict
 workspace disposition is enabled.
 
+A service definition may also record `requirementImplementations` on each named
+setup. Those entries use the same status values and evidence mechanisms as
+object-level implementations. A setup satisfaction must carry evidence. See
+[deployment-patterns.md](deployment-patterns.md).
+
 `internalComponents` entries are also evidence only when they map to an
 applicable requirement. If an internal component is modeled for a reason that
 does not directly satisfy an applicable requirement, the object must document

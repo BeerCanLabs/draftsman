@@ -1,3 +1,28 @@
+## Unreleased
+
+### Compatibility Impact
+
+- Backward compatible. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. No forced migration.
+
+### Added
+
+- Optional `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` on runtime, data store, network, and host definitions.
+- Setup `requirementImplementations` record the requirements each named setup satisfies, using the existing requirement evidence mechanisms.
+- The definition page shows the cloud-neutral pattern, Requirements satisfied tables, setup panels, version, and changelog. `generate_diagram.py --definition` writes the base pattern and one diagram per setup.
+
+### Changed
+
+- A definition that carries `deploymentPattern` is exempt only from `runtime-substrate` and the two data-classification requirements. Availability and failure domain stay required and may be satisfied by a setup.
+- Named setups replace `deploymentConfigurations` on definitions. Instances keep `deploymentConfigurations` unchanged.
+
+### Fixed
+
+- Definition pages and diagrams now have a place to show a service definition's cloud-neutral pattern, named setups, and the requirements each setup satisfies.
+
+### Migration Notes
+
+- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement.
+
 ## 1.29.0 - 2026-12-30
 
 ### Compatibility Impact

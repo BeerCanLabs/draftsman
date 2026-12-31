@@ -1,0 +1,20 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-RG02
+type: requirement_group
+name: Inactive Example Requirements
+description: Workspace group that is present in the catalog and not activated.
+catalogStatus: complete
+activation: workspace
+appliesTo:
+  - data_store_service
+requirements:
+  - id: inactive-control
+    description: This control is not active in the fixture workspace.
+    requirementMode: mandatory
+    naAllowed: false
+    minimumSatisfactions: 1
+    validAnswerTypes:
+      - decisionRecord
+    canBeSatisfiedBy:
+      - mechanism: decisionRecord
+        key: inactive.control

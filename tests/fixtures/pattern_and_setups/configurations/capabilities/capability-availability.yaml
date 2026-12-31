@@ -1,0 +1,9 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-CA02
+type: capability
+name: Availability
+description: The service stays available through a documented availability model.
+catalogStatus: complete
+definitionOwner:
+  team: framework
+implementations: []

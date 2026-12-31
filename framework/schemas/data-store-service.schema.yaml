@@ -21,6 +21,10 @@ optionalFields:
 - primaryTechnologyComponent
 - internalComponents
 - deploymentConfigurations
+- deploymentPattern
+- setups
+- definitionVersion
+- changelog
 - vendor
 - productName
 - productVersion
@@ -96,6 +100,10 @@ fieldTypes:
   tags: list
   internalComponents: list
   deploymentConfigurations: list
+  deploymentPattern: dict
+  setups: list
+  definitionVersion: str
+  changelog: list
   capabilities: list
   configurations: list
   complianceCerts: list

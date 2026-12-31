@@ -30,6 +30,7 @@ if str(TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(TOOLS_ROOT))
 
 from catalog_indexes import build_domain_capability_index
+import deployment_pattern
 
 try:
     from indexes import build_catalog_indexes
@@ -959,6 +960,12 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
         return f"#{LIFECYCLE_COLORS.get(status, LIFECYCLE_COLORS['unknown'])}"
 
     owned_listener_rows = build_owned_listeners(objects)
+    workspace_requirements = load_workspace_requirements(workspace_root)
+    active_group_ids = set(workspace_requirements.get("activeRequirementGroups") or [])
+    require_disposition = workspace_requirements.get("requireActiveRequirementGroupDisposition") is True
+    requirement_groups = {
+        uid: item for uid, item in registry.items() if item.get("type") == "requirement_group"
+    }
     pictograms = framework_pictogram_keys()
     icon_files: dict[str, Path] = {}
     icon_warnings: list[str] = []
@@ -1091,6 +1098,18 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                 "referencedBy": referenced_by.get(object_id, []),
                 "detail": to_json(obj),
                 "existsInCatalog": True,
+                "definitionVersion": deployment_pattern.display_version(obj.get("definitionVersion"))
+                if obj.get("definitionVersion")
+                else "",
+                "definitionPage": deployment_pattern.build_definition_page(
+                    obj,
+                    registry,
+                    requirement_groups,
+                    active_group_ids,
+                    require_disposition,
+                )
+                if obj.get("type") in deployment_pattern.DEFINITION_TYPES
+                else None,
             }
         )
 
