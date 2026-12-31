@@ -1,0 +1,552 @@
+{
+  "kind": "epic-map",
+  "template": "epic-map-v3",
+  "version": 1,
+  "handoff": "v1",
+  "epic": {
+    "id": "module-sync",
+    "title": "Per-module sync and handover of service definitions",
+    "outcome": "The team that owns a service definition keeps it next to its module code, registers and syncs each module's definition on its own from that module's own .draft folder, and can hand an existing centrally written definition to its module without changing its uid, its version history or the products that use it.",
+    "repo": "BeerCanLabs/draftsman"
+  },
+  "approval": {
+    "required": true,
+    "state": "approved"
+  },
+  "upfront_decisions": [
+    {
+      "id": "registration-and-sync-rights",
+      "code": "D1",
+      "status": "answered",
+      "owner": "Framework owner",
+      "question": "How does a repository that owns service definitions register, and which definitions may it sync?",
+      "why_needed": "Carried forward from the earlier service definitions sync map, where it was decided.",
+      "answer": "Decided earlier: one registration per service definition, identified by repository plus the path to that module's own .draft folder. Several registrations may share one repository.",
+      "applies_to": [
+        "module-syncs",
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "id": "lifecycle-owner",
+      "code": "D2",
+      "status": "answered",
+      "owner": "Framework owner",
+      "question": "Who sets a synced service definition's lifecycle status?",
+      "why_needed": "Carried forward: registration is the approval gate, so the owning repository sets lifecycle status the way product repositories do.",
+      "answer": "Decided earlier: the owning repository sets lifecycle status, including preferred (in invest), as products do. Registration is the approval gate.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "id": "automatic-sync-impact",
+      "code": "D3",
+      "status": "answered",
+      "owner": "Framework owner",
+      "question": "Does a module sync need a person to confirm it, and how is impact analysis done?",
+      "why_needed": "Carried forward with the deployment pattern decisions: no human confirmation gate, and impact is a list.",
+      "answer": "Decided earlier: sync is automatic once the registration is active, with no human confirmation gate. Impact analysis is the v1.30 consumer impact list (draft impact), which the owning team runs before changing a definition. DRAFT sends no notices; a notification feature is on the roadmap only.",
+      "applies_to": [
+        "module-syncs",
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "id": "build-on-v130",
+      "code": "D4",
+      "status": "answered",
+      "owner": "Framework owner",
+      "question": "Which framework release does this chunk build on?",
+      "answer": "Settled: v1.30.0. Synced definitions may carry its pattern, setups, requirement satisfactions, definitionVersion and changelog; products pin versions and setups; draft impact lists consumers. Ships as a backward-compatible minor release after v1.30.0.",
+      "applies_to": [
+        "module-syncs",
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "id": "reference-architectures",
+      "code": "D5",
+      "status": "answered",
+      "owner": "Framework owner",
+      "question": "Can a reference architecture be synced from its own folder the same way?",
+      "answer": "Settled, carried forward: yes. A reference architecture is registered with kind reference_architecture and its own .draft path, syncs only <path>/.draft/reference-architecture.yaml, and can be handed over like a service definition. It has no setups or definitionVersion.",
+      "applies_to": [
+        "module-syncs",
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "id": "handover-content",
+      "code": "D6",
+      "status": "answered",
+      "owner": "Framework owner",
+      "question": "Must the module's first synced copy be identical to the central definition it takes over?",
+      "answer": "Settled: no. The uid must match, but content may differ, since the owner may publish its next version. A differing first sync is accepted with a warning. Moving it unchanged keeps history and pinned products as they were.",
+      "applies_to": [
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "id": "central-file-kept",
+      "code": "D7",
+      "status": "answered",
+      "owner": "Framework owner",
+      "question": "What happens to the central catalog file of a handed-over definition?",
+      "answer": "Settled, carried forward: it stays in place. The synced copy takes precedence after the first sync, and a later edit or deletion of the central file that makes it differ from the synced copy is reported as a DRIFT warning.",
+      "applies_to": [
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "id": "registration-by-hand",
+      "code": "D8",
+      "status": "answered",
+      "owner": "Framework owner",
+      "question": "How are module registrations created in this chunk?",
+      "answer": "Settled: by a Draft Admin writing the registration in the drafting table, as product registrations are written today. The AI-guided /draft register flow for modules is the next chunk (AI registration) and builds on the registration contract here.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    }
+  ],
+  "lanes": [
+    {
+      "id": "slice-sync",
+      "kind": "slice",
+      "name": "Per-module sync and handover"
+    }
+  ],
+  "phases": [
+    {
+      "phase": 1,
+      "working": "Phase 1 delivers: Each module syncs its own definition."
+    },
+    {
+      "phase": 2,
+      "working": "Phase 2 delivers: Central definition handed to its module."
+    }
+  ],
+  "demos": [
+    {
+      "id": "module-syncs",
+      "name": "Each module syncs its own definition",
+      "lane_id": "slice-sync",
+      "phase": 1,
+      "value_statement": "Each module that owns a service definition publishes its own definition, with its pattern, setups, requirement satisfactions, version and changelog, to the drafting table without anyone copying it centrally.",
+      "demo_line": "Register two synthetic modules in one repository separately, sync each from its own .draft folder, and open the synced definition's page.",
+      "observable": "Two modules in one repository are registered separately, each syncs its own definition from its own .draft folder, and the synced definition's page shows its setups, version and changelog.",
+      "acceptance_criteria": [
+        "product_registration gains optional kind: product (default) | service_definition | reference_architecture, following the per-definition registration contract.",
+        "Several registrations may name the same repository when their sdpManifest.path values differ, whatever their kind; two registrations with the same repository and path, or two product registrations for one repository, are validation errors. A module registration without sdpManifest.path, a module path whose first folder is catalog or sdp.yaml, and an empty handover.uids list are validation errors naming the registration.",
+        "A service definition module syncs only <module>/.draft/definition.yaml, which holds exactly one runtime_service, data_store_service, network_service or host with serviceRole: definition written explicitly. Exactly one object means one YAML document whose root is a mapping; a list, a wrapper, several documents, an empty file or a missing uid is refused, naming the file.",
+        "The synced definition keeps its deploymentPattern, setups and their requirementImplementations, definitionVersion, changelog with stored earlier versions, and lifecycleStatus exactly as written in the module.",
+        "A synced definition is treated as a service definition by validation, the browser, diagrams and draft impact, because it declares serviceRole: definition.",
+        "Each registration has its own owner and status, syncs independently with its own 65,000-byte allowance, and is cached in its own folder under .draft/external_sdps/<owner>__<name>/.",
+        "The payload gains optional modulePath; the receiver matches repository plus modulePath to exactly one registration. A payload without modulePath is the root product sync, unchanged. modulePath null or empty is refused with \"modulePath must be a non-empty string\". The files key is the manifest's full repository path.",
+        "On a push the sender packs only active registered paths whose manifest changed or was deleted, except that a push adding or changing the workflow file also sends every active registration, product or module, whose manifest exists and is not yet cached. workflow_dispatch packs every active registration, product or module, whose manifest exists. The schedule sends every active registration whose manifest exists and is not yet cached or differs from its cached copy, and never sends delete. If it cannot read the drafting table registrations, it still sends the root product payload as today, sends no module payload, and fails clearly.",
+        "Explicit removal is a payload with action delete, empty files and the modulePath, sent when a push deletes a registered module's manifest; only that module's cache folder is removed. Without a handover, that delete releases the uid. A refused module payload leaves the previously cached copy effective.",
+        "New modules are not discovered or registered automatically. A modulePath with no matching registration is refused, naming the repository and modulePath.",
+        "Existing root product registrations, synced products and centrally written service definitions keep working unchanged.",
+        "The owning repository sets lifecycleStatus, including preferred (in invest); sync never changes it (D2).",
+        "After the synthetic database module syncs definitionVersion 2.3.0, draft impact on its uid lists the synthetic products that consume it, with their pinned versions and setups, exactly as for a centrally written definition.",
+        "A reference architecture registered with kind reference_architecture syncs only <path>/.draft/reference-architecture.yaml (D5). A synced reference architecture appears where centrally written reference architectures appear in the browser, diagrams and validation, with the same uid ownership rules."
+      ],
+      "actions": [
+        {
+          "id": "sync-a1",
+          "summary": "Register and sync two modules in one repository separately and list each in its own cache folder",
+          "user_facing": false,
+          "execution": "SYSTEM"
+        },
+        {
+          "id": "sync-a2",
+          "summary": "Open the synced definition's page and see its setups, version and changelog",
+          "user_facing": true,
+          "user_sees": "The synced definition's page with its version, setup panels and changelog, the same as a centrally written definition",
+          "execution": "USER_FACING"
+        },
+        {
+          "id": "sync-a3",
+          "summary": "Run the existing sync tests for product repositories and confirm they still pass",
+          "user_facing": false,
+          "execution": "SYSTEM"
+        }
+      ],
+      "sample_output": {
+        "heading": "Two module registrations in one synthetic repository",
+        "body": "# All names and uids below are synthetic example data.\n\n# drafting table: catalog/engineering/product-registrations/product-reg-infra-modules-postgres.yaml\ntype: product_registration\nkind: service_definition\nname: Example database module\nowner: {team: platform-team}\nstatus: active\nrepository:\n  url: https://github.com/example/infra-modules\n  id: 123456789\n  ownerId: 987654\n  defaultBranch: main\nsdpManifest: {mode: git, path: modules/postgres/.draft}\n\n# second registration, same repository: product-reg-infra-modules-load-balancer.yaml\nkind: service_definition\nname: Example load balancer module\nsdpManifest: {mode: git, path: modules/load-balancer/.draft}\n\n# module layout in example/infra-modules\nmodules/postgres/main.tf\nmodules/postgres/.draft/definition.yaml          # the data_store_service definition, definitionVersion 2.3.0\nmodules/load-balancer/.draft/definition.yaml     # the network_service definition\nmodules/cache/.draft/definition.yaml             # exists but is not registered, so never sent\n\n# modules/postgres/.draft/definition.yaml (excerpt)\ntype: data_store_service\nuid: 01JEXAMPL0-PG01\nname: Example Database\nserviceRole: definition\nlifecycleStatus: preferred\ndefinitionVersion: 2.3.0\nsetups:\n  - {id: single-zone, name: Single-zone}\n  - {id: multi-az, name: Multi-AZ}\nchangelog:\n  - {version: 2.3.0, date: 2026-12-15, change: minor, summary: Added the multi-az setup}\n  - {version: 2.2.0, date: 2026-10-01, change: minor, summary: First versioned release}\n\n# payload (draft-sdp-sync/1 plus optional modulePath)\n{\"format\":\"draft-sdp-sync/1\",\"repository\":\"example/infra-modules\",\n \"modulePath\":\"modules/postgres/.draft\",\"action\":\"upsert\",\n \"files\":{\"modules/postgres/.draft/definition.yaml\":\"<file text>\"}}\n\n# cache in the drafting table\n.draft/external_sdps/example__infra-modules/modules__postgres/definition.yaml\n.draft/external_sdps/example__infra-modules/modules__load-balancer/definition.yaml\n.draft/external_sdps/example__orders/sdp.yaml        # existing product, unchanged\n\nHow the sender learns registered paths:\n1. A push changes modules/postgres/.draft/definition.yaml.\n2. The workflow checks out the drafting table (read-only) with its GitHub App token.\n3. It selects registrations where repository.url is this repository, status is active,\n   and kind is service_definition or reference_architecture.\n4. It runs: sdp_sync.py pack --module-path modules/postgres/.draft   (once per changed registered path)\n\nReceiver log:\n  receive: example/infra-modules modulePath=modules/postgres/.draft\n    accepted: stored 1 file(s) at .draft/external_sdps/example__infra-modules/modules__postgres/\n\nSynced definition page in the browser:\n  Example Database                             Version 2.3.0\n  Deployment pattern ... Setup: Single-zone ... Setup: Multi-AZ ...\n  Changelog\n    Version | Date       | Change | Summary\n    2.3.0   | 2026-12-15 | minor  | Added the multi-az setup\n    2.2.0   | 2026-10-01 | minor  | First versioned release\n\n$ draft impact 01JEXAMPL0-PG01\nPRODUCT            OWNER          LINK                     VERSION PINNED       SETUP        RELIES ON\nexample/orders     orders-team    data component runsOn    2.3.0                multi-az     Example Product Requirements / availability-target\n1 consuming product\n\nRefusals:\n  modules/cache/.draft sent anyway     -> ERROR no registration for example/infra-modules modulePath modules/cache/.draft\n  definition.yaml without serviceRole  -> ERROR modules/postgres/.draft/definition.yaml must declare serviceRole: definition\n  definition.yaml with two objects     -> ERROR modules/postgres/.draft/definition.yaml must hold exactly one service definition\n  uid already in the central catalog   -> ERROR definition.yaml: uid 01JEXAMPL0-PG01 is already owned by the central catalog\n  modulePath null or \"\"                -> ERROR modulePath must be a non-empty string\n  definition.yaml is a list or empty   -> ERROR modules/postgres/.draft/definition.yaml must hold exactly one service definition\n  definition.yaml without uid          -> ERROR modules/postgres/.draft/definition.yaml: uid is required\n  files key \"definition.yaml\"          -> ERROR refusing path 'definition.yaml': expected modules/postgres/.draft/definition.yaml\n\nCache folder names (only \"/\" becomes \"__\"):\n  modules/data-postgres/.draft  -> modules__data-postgres\n  modules/data/postgres/.draft  -> modules__data__postgres\n  modules/data__postgres/.draft -> modules__data__postgres   (collides with modules/data/postgres/.draft)\n\n# explicit removal, after a push deletes modules/load-balancer/.draft/definition.yaml\n{\"format\":\"draft-sdp-sync/1\",\"repository\":\"example/infra-modules\",\n \"modulePath\":\"modules/load-balancer/.draft\",\"action\":\"delete\",\"files\":{}}\n# removes only .draft/external_sdps/example__infra-modules/modules__load-balancer/"
+      },
+      "demo": 1,
+      "progress": {
+        "state": "in_progress"
+      }
+    },
+    {
+      "id": "handover-keeps-identity",
+      "name": "Central definition handed to its module",
+      "lane_id": "slice-sync",
+      "phase": 2,
+      "value_statement": "A definition already written in the drafting table can move to the module that owns it without breaking anything that references it or losing the version history that pinned products rely on.",
+      "demo_line": "Hand the centrally written synthetic database definition to its module's registration, sync it under the same uid, and check that pinned products still see their pinned version.",
+      "observable": "A definition that lived centrally is handed to its module, keeps its uid and version history, and from then on syncs from the module; products pinned to it show no change.",
+      "acceptance_criteria": [
+        "The uid does not change during handover, and exactly one owner exists for each uid afterwards.",
+        "The drafting table records on the module's registration, in handover.uids, that it now owns the uid.",
+        "The next sync from that module's .draft folder stores the definition in the module's cache folder instead of failing with 'already owned by the central catalog', and that synced copy takes precedence; the central catalog file stays in place (D7).",
+        "To keep pinned products working, the module's definition.yaml carries the central definition's definitionVersion and changelog, including setups, requirementImplementations and deploymentPattern stored in earlier entries, so a product pinned to an earlier version still sees that version's setups and satisfactions. If the first sync drops or changes that history, it is still accepted with the HANDOVER warning (D6), and a product pinned to a dropped version then fails validation.",
+        "Products that reference the uid, their serviceUses pins, capability implementations and requirementImplementations references are unaffected; draft impact lists the same consumers before and after.",
+        "Before the first sync the central file remains effective; suspension keeps the current effective copy; explicit deletion does not restore the central file.",
+        "Invalid or duplicate handover uids fail validation, and a synced manifest whose uid differs from the handover uid is refused. An empty handover.uids list, and a handover uid different from the uid the registration already has cached, fail validation. After the first successful sync, a deleted central file is DRIFT, not a validation error.",
+        "Another registration syncing the same uid is refused.",
+        "If the first synced copy differs in content from the central file, the sync is accepted with a warning (D6). A central definition that omits serviceRole because its folder makes it a definition counts as serviceRole: definition, so a module copy that only adds serviceRole: definition gives no warning.",
+        "team_ci.py reports DRIFT as a warning with exit 0 only when a change edits or deletes the central file of a handed-over definition so that it differs from the synced copy. Moving or renaming the central file within the catalog without changing content is not DRIFT. There is no DRIFT when the module has explicitly deleted the definition or the handover record was removed."
+      ],
+      "actions": [
+        {
+          "id": "handover-a1",
+          "summary": "Sync a handed-over definition and confirm the uid, its version history and its consumers are unchanged",
+          "user_facing": false,
+          "execution": "SYSTEM"
+        },
+        {
+          "id": "handover-a2",
+          "summary": "Open a pinned product's page after handover and see its pinned version and requirement marks unchanged",
+          "user_facing": true,
+          "user_sees": "The product page still shows the same hosted-on link, pinned version and setup, and the same requirement marks",
+          "execution": "USER_FACING"
+        }
+      ],
+      "human_steps": [
+        {
+          "id": "handover-h1",
+          "kind": "manual-action",
+          "when": "before",
+          "owner": "Adopter",
+          "summary": "Choose which centrally written definitions move to their modules and record each handover on the module's registration",
+          "reason": "Only the adopter knows which definitions its teams will own; this work does not touch adopter repositories."
+        }
+      ],
+      "sample_output": {
+        "heading": "Handover record and sync result for the synthetic database definition",
+        "body": "# All names and uids below are synthetic example data.\n\n# drafting table: handover record on the module registration\ntype: product_registration\nkind: service_definition\nname: Example database module\nstatus: active\nrepository: {url: https://github.com/example/infra-modules, id: 123456789}\nsdpManifest: {mode: git, path: modules/postgres/.draft}\nhandover:\n  uids: [01JEXAMPL0-PG01]        # centrally written definition now owned by this registration\n\n# central file kept in place: catalog/shared-services/data-store-services/...\n#   uid 01JEXAMPL0-PG01, definitionVersion 3.0.0, changelog stores 2.3.0 setups\n# module copy: modules/postgres/.draft/definition.yaml, same uid, same definitionVersion and changelog\n\n# receiver log for the first sync after handover\nreceive: example/infra-modules modulePath=modules/postgres/.draft\n  01JEXAMPL0-PG01  stored in module cache; synced copy takes precedence (handover recorded)   uid unchanged\n                   central catalog file kept in place\n  consumers still resolve: example/orders (runsOn, pinned 2.3.0 multi-az), example/billing (runsOn, pinned 2.3.0 single-zone)\n\nOrders SDP page after handover (unchanged from before):\n  Services used\n  Definition        | Version pinned | Current version | Setup    | Requirements met\n  Example Database  | 2.3.0          | 3.0.0           | multi-az | 1\n  Requirements\n  Example Product Requirements / availability-target  | Orders | Met by Example Database 2.3.0, Multi-AZ\n\n# a different registration syncing the same uid\nreceive: example/other-modules modulePath=modules/postgres/.draft\n  ERROR definition.yaml: uid 01JEXAMPL0-PG01 is owned by registration \"Example database module\"\n\n# first synced copy differs from the central file\n  accepted, warning: HANDOVER 01JEXAMPL0-PG01 synced copy differs from the central copy; the synced copy is now effective\n\n# team_ci.py drift check after someone edits the central copy\nDRIFT 01JEXAMPL0-PG01 central copy differs from the copy synced by Example database module\n\n# the owning module explicitly deleted the handed-over definition\n$ draft impact 01JEXAMPL0-PG01\nERROR 01JEXAMPL0-PG01 was removed by its owning registration \"Example database module\"\n(exit 1; the browser and diagrams do not show the definition)\n\n# first sync after handover drops changelog entry 2.3.0, which example/orders pins\n$ draft impact 01JEXAMPL0-PG01\nWARNING 01JEXAMPL0-PG01: example/orders has an invalid service pin; run draft validate\n(on stderr; example/orders is still listed; exit 0)\n"
+      },
+      "demo": 2
+    }
+  ],
+  "edges": [
+    {
+      "from": "module-syncs",
+      "to": "handover-keeps-identity",
+      "label": "Per-module sync",
+      "intent": "Handover relies on a module's own registration being able to sync its definition into its own cache folder and keep it a definition."
+    }
+  ],
+  "shared_contract": [
+    {
+      "name": "per-definition registration",
+      "kind": "schema",
+      "owner_slice": "slice-sync",
+      "consumers": [
+        "slice-sync"
+      ],
+      "value_or_signature": "repository + sdpManifest.path",
+      "notes": "product_registration plus kind (product default, service_definition, reference_architecture); sdpManifest.path is the module .draft folder. A module syncs only its definition, with all v1.30 fields. Shapes: Demo 1 sample output.",
+      "schema_format": "yaml",
+      "schema": "# product_registration additions (all optional)\nkind: product | service_definition | reference_architecture   # default product\nsdpManifest:\n  mode: git | local_path | inline\n  path: string        # product: .draft/sdp.yaml (default), unchanged\n                      # service_definition: the module's .draft folder, e.g. modules/postgres/.draft\n                      # reference_architecture: the reference architecture's .draft folder\n  branch: string      # optional, unchanged; not used to choose the synced branch (see Sender)\nrepository: {url, provider, id, ownerId, defaultBranch}   # unchanged; id and ownerId pinning stays\nowner: {team, contact}                     # unchanged, per registration\nstatus: pending | active | suspended       # unchanged; only active syncs\nhandover: {uids: [uid]}                    # optional; see the handover contract\n\n# Identity and uniqueness\n#  - A module registration is identified by repository.url (normalized to owner/name, lowercase)\n#    plus sdpManifest.path.\n#  - (repository, sdpManifest.path) is unique across all kinds. Two registrations with the same\n#    repository and path are a validation error naming both registration uids.\n#  - A repository has at most one product registration (kind product or absent). Two product\n#    registrations for one repository stay a validation error, as today.\n#  - For kind service_definition and reference_architecture:\n#      mode must be git; local_path and inline are validation errors.\n#      path is a repository-relative POSIX path <folder>[/<folder>... ]/.draft. It must end in\n#      /.draft. The root .draft, a leading or trailing /, empty segments, \".\" or \"..\" segments,\n#      backslashes, and a path to the YAML file itself are validation errors.\n#      The cache folder name replaces only each \"/\" with \"__\"; every other character, including\n#      hyphens, stays as written. Example: modules/data-postgres/.draft gives modules__data-postgres,\n#      and modules/data/postgres/.draft gives modules__data__postgres, so these two do not collide.\n#      Two registrations in one repository whose paths give the same cache folder name are a\n#      validation error (for example modules/data__postgres/.draft and modules/data/postgres/.draft\n#      both give modules__data__postgres).\n#      The first folder of the path must not be \"catalog\" or \"sdp.yaml\", because those names are the\n#      root product's cached catalog/ folder and sdp.yaml file in the same repository folder.\n#      catalog/.draft or sdp.yaml/anything/.draft is a validation error naming the registration.\n#      A later segment may use those names: modules/catalog/.draft gives modules__catalog.\n#      A module registration must have sdpManifest and sdpManifest.path. A missing sdpManifest, or a\n#      missing, null or empty path, is a validation error naming the registration:\n#      \"<registration file>: kind <kind> requires sdpManifest.path, the module .draft folder\".\n#  - handover is allowed only on kind service_definition or reference_architecture.\n\n# Changing a registration after it has synced\n#  - The cache folder is found by repository plus sdpManifest.path, whatever the kind.\n#  - Changing kind between service_definition and reference_architecture keeps the same cache folder.\n#    The cached manifest stays effective until the next successful sync, which must hold the file the\n#    new kind syncs. If the cached manifest is the other kind's file, validation warns\n#    \"<cache file>: does not match kind <kind> of registration \"<registration name>\"\" and keeps loading\n#    it until it is replaced.\n#  - Changing repository or sdpManifest.path makes the old cache folder orphaned (see Cache). The\n#    definition it held is no longer loaded. If the registration had a handover, the handover moves\n#    with the registration, the central file is effective again, and the next successful sync from the\n#    new path takes precedence again. The new path is not yet cached, so the next scheduled run,\n#    workflow_dispatch or workflow-file push sends it.\n\n# Module contents (what a module registration syncs)\n<module>/.draft/definition.yaml               # exactly one service definition\n<path>/.draft/reference-architecture.yaml     # exactly one reference_architecture\n#  Other files in the module's .draft folder, such as decision records, are not synced.\n#  definition.yaml must hold exactly one object of type runtime_service, data_store_service,\n#  network_service or host, with serviceRole: definition written explicitly. More than one\n#  object, any other type (including a deprecated ai_gateway, technology_component, listener,\n#  product_component or data_component), serviceRole: instance, or a missing serviceRole is\n#  refused, naming the file.\n#  reference-architecture.yaml must hold exactly one reference_architecture.\n#  \"Exactly one object\" means the file is one YAML document whose root is a mapping. A file whose\n#  root is a list (even a list of one object), a mapping that only wraps the object, a file with\n#  more than one YAML document, and an empty file are refused:\n#  \"<file> must hold exactly one service definition\" (or \"... exactly one reference architecture\").\n#  A definition or reference architecture without a uid is refused: \"<file>: uid is required\".\n#  The definition may carry every field v1.30 allows on a definition: deploymentPattern, setups\n#  with their requirementImplementations, definitionVersion, changelog (including the setups,\n#  requirementImplementations and deploymentPattern stored in earlier entries), lifecycleStatus,\n#  productName and productVersion. Sync stores the file byte for byte and changes nothing in it.\n#  A synced definition is a service definition because it declares serviceRole: definition; its\n#  cache folder is not a service definitions folder, so folder rules do not decide its role.\n\n# Payload: draft-sdp-sync/1 plus one optional field\nmodulePath: string    # the registered .draft folder, equal to the registration's sdpManifest.path.\n                      # Absent means a root product sync, exactly as today.\n                      # Present as null, an empty string or a non-string is refused:\n                      # \"modulePath must be a non-empty string\". It is never treated as a root sync.\nfiles:                # module upsert: exactly one entry, keyed by the manifest's full repository\n                      # path, e.g. \"modules/postgres/.draft/definition.yaml\" (service_definition) or\n                      # \"<path>/.draft/reference-architecture.yaml\" (reference_architecture).\n                      # Any other key, or more than one file, is refused naming the key.\n                      # module delete: files must be empty.\n#  The payload keeps at most 10 top-level properties; with modulePath and the OIDC token it has 9.\n#  Each payload has its own 65,000-byte allowance.\n#  Each module payload has its own correlationId: the workflow run id, a hyphen, the run attempt,\n#  a hyphen, then the module cache folder name, for example 1234567890-1-modules__postgres.\n#  The sender waits for each module's result separately, as it waits for a product result today.\n#  One module's rejection fails the workflow run and names that modulePath; other modules'\n#  accepted payloads stay stored.\naction: upsert        # files holds the module manifest; replaces that module's cached copy\naction: delete        # files must be empty; removes only that module's cache folder\n\n# Receiver matching\n#  - No modulePath: the repository's product registration, as today. If the repository has only\n#    module registrations, the payload is refused: \"no product registration for <owner>/<name>\".\n#  - modulePath: the registration with the same repository and sdpManifest.path and kind\n#    service_definition or reference_architecture. None: refused, naming repository and modulePath.\n#  - A refused module payload, for any reason, stores nothing. The module's previously cached copy,\n#    if any, stays in place and stays effective.\n#  - OIDC identity, default branch, commit and ref checks, repository.id and ownerId pinning, and\n#    registration status checks apply to module registrations exactly as to product registrations.\n\n# Sender (the repository's sync workflow)\n#  - The workflow runs on pushes to the default branch that change **/.draft/definition.yaml,\n#    **/.draft/reference-architecture.yaml, .draft/sdp.yaml, .draft/catalog/** or the workflow file\n#    itself; on workflow_dispatch; and on a 15-minute schedule.\n#  - It always syncs the default branch. sdpManifest.branch does not choose the synced branch. The\n#    receiver accepts only the registered default branch, as today, so a registration whose\n#    sdpManifest.branch names another branch still syncs from the default branch.\n#  - It checks out the drafting table read-only with the GitHub App token it already uses and lists\n#    the registrations for its own repository. If it cannot read them, it still sends the root\n#    product payload exactly when today's workflow would send it, sends no module payload, and then\n#    fails with \"cannot read the drafting table registrations for <owner>/<name>\".\n#  - \"Every active registration\" below includes the repository's active root product registration,\n#    if it has one, as well as its active module registrations.\n#  - Cached means: for a module, its cache folder holds its manifest file; for the product, its\n#    cache folder holds sdp.yaml. Up to date means cached and byte-identical to the manifest on the\n#    default branch.\n#  - On a push it packs each active module registration whose manifest was added, changed or\n#    deleted in that push, and the product if the product manifest changed. A push that adds or\n#    changes the workflow file also sends every active registration of this repository whose\n#    manifest exists and is not yet cached.\n#  - On workflow_dispatch it packs every active registration of this repository whose manifest exists.\n#  - On the schedule it sends every active module registration whose manifest exists and is not up to\n#    date: not yet cached (for example the first sync when the registration became active after the\n#    manifest was merged), or cached with different content. This retries a refused or failed update\n#    and catches up a change made while a registration was suspended, once it is active again.\n#    For the root product registration the schedule sends it only when it is not yet cached, as for\n#    any registration not yet cached. The schedule never sends delete.\n#  - A deletion made while a registration was suspended or pending is not sent later by any run.\n#    After reactivation the cached copy stays until a push deletes that manifest: restore the\n#    manifest, then delete it in a later push.\n#  - Modules are sent one after another. If one module references a definition in another module\n#    that is sent in the same run but not yet stored, it is refused as an unresolved reference, as\n#    for products today. It is not up to date, so the next scheduled run sends it again, after the\n#    other module is stored.\n#  - It runs sdp_sync.py pack --module-path <path> once per module path and sends one payload per\n#    registration, each with its own correlation id, and waits for each result as today.\n#  - When a push deletes a registered module's manifest, it sends action delete for that modulePath.\n#    A manifest that is missing without a delete in that push keeps the cached copy.\n#  - A module folder with a manifest but no registration is never packed and never registered\n#    automatically.\n#  - Pending and suspended registrations are skipped by the sender and refused by the receiver.\n\n# Cache in the drafting table\n.draft/external_sdps/<owner>__<name>/                                   # root product, unchanged\n.draft/external_sdps/<owner>__<name>/<module folder with '/' -> '__'>/  # module registration\n#  Inside a module folder the manifest keeps its file name: definition.yaml, or\n#  reference-architecture.yaml for a reference architecture.\n#  e.g. modules/postgres/.draft -> modules__postgres\n#       modules/data/postgres/.draft -> modules__data__postgres\n#  A module upsert replaces only its own module folder. A product upsert or delete replaces or\n#  removes only the product's own files (sdp.yaml and catalog/) and never a module folder.\n#  Existing product caches hold only sdp.yaml and YAML files under catalog/, plus the older flat\n#  file .draft/external_sdps/<owner>_<name>.yaml beside the product folder. A product upsert still\n#  replaces sdp.yaml and all of catalog/, removing catalog files no longer sent, and still removes\n#  the older flat file, as today. A product delete removes sdp.yaml and catalog/. The repository\n#  folder is removed only when nothing is left in it.\n#  A module cache folder that no module registration matches by repository and sdpManifest.path is\n#  orphaned: after its registration was deleted, or its repository or path changed. An orphaned\n#  folder is not loaded, so its definition is unavailable from the moment that change is in the\n#  drafting table, with no sync needed. team_ci.py warns\n#  \"WARNING orphaned module cache <path> has no registration\" and does not delete it. A Draft Admin\n#  may delete it.\n\n# Ownership of uids\n#  - A module registration may sync a service definition uid that no other place owns.\n#  - A uid owned by the central catalog is refused with \"uid <uid> is already owned by the central\n#    catalog\", unless this registration's handover lists it (handover contract).\n#  - A uid owned by another product's cache, another module's cache, or another registration's\n#    handover is refused, naming the owner.\n#  - The other way round: a root product sync whose files use a uid owned by a module's cache or by\n#    a handover is refused by the receiver: \"<file>: uid <uid> is owned by registration\n#    \"<registration name>\"\". The refusal is shown in the receiver result and the product workflow log.\n#    A central catalog file that uses such a uid is a validation error in team_ci.py, except the\n#    kept central file of that uid's own handover, which stays in place and is not an error:\n#    \"<file>: uid <uid> is owned by registration \"<registration name>\"\". The module copy stays\n#    effective.\n#  - Registration names in these messages are always in double quotes.\n#  - A module registration without a handover owns a uid only while its cache holds it. After its\n#    explicit delete, or when its cache folder is orphaned, the uid is released, and another module,\n#    a product or the central catalog may use it.\n#  - A module registration without a handover may sync a different uid from the one it cached\n#    before, if no other place owns the new uid. The upsert replaces the cached file, so the\n#    previous uid is released, and references to it fail validation as unresolved, as for a deleted\n#    object. If the new uid is owned elsewhere, the payload is refused and the previous copy stays.\n#  - Every uid the definition references (internalComponents, pattern members, capabilities,\n#    technology components) must already resolve in the drafting table, as for products today.\n\n# Lifecycle\n#  - The definition's lifecycleStatus (candidate, preferred = in invest,\n#    existing-only, deprecated, retired) is written in the module's definition.yaml by the owning\n#    team and synced as written (decided earlier: the owning repo sets lifecycle status).\n#  - Sync never changes lifecycleStatus.\n\n# Reference architecture lifecycle\n#  A reference architecture keeps its own lifecycleStatus rules. It is written in the owning\n#  repository and synced as written.\n\n# Synced reference architectures\n#  - A synced reference architecture is loaded as a reference architecture, exactly like a centrally\n#    written one. It appears on the same browser pages and lists, is drawn with the same diagram\n#    shape, and gets the same validation rules. It is not shown as a service definition.\n#  - The uid ownership and refusal rules above apply to it unchanged, including handover.\n\n# Registration files\n#  A Draft Admin writes module registrations in catalog/engineering/product-registrations/, as for\n#  products. Suggested file name: product-reg-<repository name>-<module folder with '/' -> '-'>.yaml,\n#  for example product-reg-infra-modules-postgres.yaml. Any file name works; identity is\n#  repository plus sdpManifest.path."
+    },
+    {
+      "name": "handover",
+      "kind": "schema",
+      "owner_slice": "slice-sync",
+      "consumers": [
+        "slice-sync"
+      ],
+      "value_or_signature": "handover.uids on the module registration",
+      "notes": "Records that a module registration now owns a centrally written uid. Keeps uid, version history and consumers. Example: Demo 2 sample output.",
+      "schema_format": "yaml",
+      "schema": "# Handover record, on the module registration in the drafting table\nhandover:\n  uids: [uid]      # the one centrally written object this registration now owns\n\n# Validation (each is an error naming the registration)\n#  - a uid repeated in one handover.uids list, or listed on more than one registration;\n#  - a uid that is not in the central catalog (the kept central file still satisfies this later);\n#  - a service_definition registration handing over anything other than a runtime_service,\n#    data_store_service, network_service or host whose effective serviceRole is definition;\n#  - a reference_architecture registration handing over anything other than a reference_architecture;\n#  - handover on a product registration, or more than one uid in handover.uids;\n#  - an empty handover.uids list, or handover without uids:\n#    \"<registration file>: handover.uids must list exactly one uid\";\n#  - a handover uid that differs from the uid this registration already has cached:\n#    \"<registration file>: handover uid <handover uid> does not match the uid <cached uid> already\n#    synced by this registration\". The cached copy stays effective and the handover uid is not\n#    taken over.\n#  \"a uid that is not in the central catalog\" is checked while the central file is the effective\n#  copy, that is before this registration's first successful sync after the handover. After that\n#  sync, deleting the central file is only DRIFT (D7), not a validation error. If the module then\n#  explicitly deletes the definition, the missing central file is still not a validation error.\n#  The central object may omit serviceRole when its folder makes it a definition.\n\n# What handover keeps\n#  - The uid. Every product link (runsOn, substrate, exposedThrough, inherited reference\n#    architecture edges), serviceUses pin, capability implementation and requirementImplementations\n#    reference keeps pointing at the same uid.\n#  - The version history. To keep pinned products working, the module's definition.yaml carries the\n#    central definition's\n#    definitionVersion and changelog, including setups, requirementImplementations and\n#    deploymentPattern stored in earlier entries (v1.30, D12), so products pinned to earlier\n#    versions keep seeing what they pinned. Carrying it is not required for the sync to be accepted:\n#    a first sync that drops or changes history is accepted with the HANDOVER warning (D6).\n#  - The central catalog file stays in place and is not edited or deleted by handover or sync.\n\n# States\n#  - Recorded, before the first successful sync: valid. The central file is effective.\n#  - After a successful sync: the synced copy in the module's cache folder is effective for\n#    validation, the browser, diagrams, draft impact and references. The central file is kept but\n#    not loaded as a second object, so there is no duplicate-uid error.\n#  - Suspended registration: keeps ownership. An existing synced copy stays effective; if there is\n#    none, the central file stays effective.\n#  - action delete before the first successful sync: nothing is cached, so nothing is removed. The\n#    central file stays effective and the handover stays recorded.\n#  - After action delete following a successful sync: the registration keeps ownership and the\n#    central file does not become effective again. The uid is unavailable; validation reports\n#    \"<file>: <uid> was removed by its owning registration \"<registration name>\"\" for each reference\n#    to it. Restoring the manifest and syncing makes the uid available again.\n#    While unavailable, the definition is not shown in the browser or in diagrams, and\n#    draft impact <uid> exits 1 with\n#    \"ERROR <uid> was removed by its owning registration \"<registration name>\"\".\n#  - Removing the handover record after a sync: the next sync of that uid is refused with\n#    \"uid <uid> is already owned by the central catalog\", and the last synced copy stays effective.\n#    If the module had explicitly deleted the definition, the uid stays unavailable and the central\n#    file does not become effective.\n#  - Deleting the module registration, with or without a handover: its cache folder becomes orphaned\n#    and is no longer loaded (registration contract, Cache). For a handed-over uid the central file\n#    is effective again immediately, whether or not the orphaned folder has been deleted from disk.\n#    For a module without a handover the definition becomes unavailable and its uid is released.\n#  - Moving a handed-over definition to another module registration: delete the first registration,\n#    which makes the central file effective again, then record the handover on the second\n#    registration and sync it. Between those steps the central file is effective, so products keep\n#    resolving the uid. While the first registration exists, even without its handover record, its\n#    synced copy stays effective and the second registration cannot take the uid.\n\n# First sync after handover\n#  - The synced manifest's uid must equal the registration's handover uid; otherwise the payload is\n#    refused: \"<file>: uid <uid> does not match the handover uid <handover uid> of registration\n#    \"<registration name>\".\n#  - Another registration syncing the same uid is refused: \"uid <uid> is owned by registration\n#    \"<registration name>\".\n\n# Content check at handover (default, see settled decision handover-content)\n#  - On the first successful sync after handover, the receiver compares the parsed YAML of the\n#    synced manifest with the central file. If they differ, the sync is accepted and the result\n#    carries the warning \"HANDOVER <uid> synced copy differs from the central copy; the synced copy\n#    is now effective\". Later syncs are normal version changes and carry no handover warning.\n#  - For this comparison only, a central object that omits serviceRole because its folder makes it a\n#    definition is read as serviceRole: definition. A module copy that is otherwise identical and\n#    adds the required serviceRole: definition gives no HANDOVER warning.\n\n# Drift (team_ci.py in the drafting table)\n#  - DRIFT is reported only when the change under review edits or deletes the central catalog file\n#    of a handed-over uid and the resulting central file differs from the synced copy. Comparison\n#    is of parsed YAML. Editing the central file to content identical to the synced copy is not\n#    drift. A sync that changes only the cached copy, or a change touching neither file, is not drift.\n#  - Before the first sync there is no drift.\n#  - Moving or renaming the central file within the central catalog without changing its content is\n#    not drift. Moving it out of the central catalog removes the central copy and is drift, like a\n#    deletion.\n#  - DRIFT needs the handover record and a synced copy. There is no DRIFT when the owning module has\n#    explicitly deleted the definition, or when the handover record has been removed.\n#  - DRIFT is a warning: team_ci.py prints it, adds it to its summary and exits 0 unless another\n#    check fails. Text: \"DRIFT <uid> central copy differs from the copy synced by <registration name>\".\n\n# Impact\n#  - draft impact <uid> works on the effective copy, so after handover it lists the same consumers,\n#    pins and relied-on requirements as before, unless the synced content changed them.\n\n# Version history at handover\n#  - If the central definition has no definitionVersion or changelog, there is no history to keep,\n#    and the module copy may add them later as a normal change.\n#  - If the module copy leaves out changelog entries that the central file had, products pinned to\n#    those versions fail validation after the sync, as for any unrecorded pinned version in v1.30."
+    }
+  ],
+  "closure": {
+    "title": "Per-module sync and handover of service definitions",
+    "owner": "Framework owner",
+    "criteria": [
+      "Each service definition has its own registration, identified by repository plus module .draft path, and syncs independently from its own .draft folder with its v1.30 pattern, setups, requirement satisfactions, version and changelog.",
+      "A centrally written definition can be handed to its module's registration and keeps its uid, version history and consumers.",
+      "Existing root registrations, synced products and central service definitions work unchanged.",
+      "Released as a backward-compatible minor release after v1.30.0 with no forced migration."
+    ],
+    "check": {
+      "driver": "harness-driven",
+      "execution": "DETERMINISTIC",
+      "summary": "Run the full test suite, sync the synthetic modules and handover in a test drafting table, and render the synced definition and pinned product pages.",
+      "surfaces": [
+        "console"
+      ]
+    },
+    "confirm": {
+      "driver": "human-driven",
+      "execution": "INTERACTIVE",
+      "summary": "The framework owner confirms the released tag.",
+      "surfaces": [
+        "display"
+      ]
+    }
+  },
+  "defined_terms": [
+    {
+      "term": "service definition",
+      "definition": "A runtime_service, data_store_service, network_service or host object whose effective serviceRole is definition, declared or implied by folder rules, that describes a reusable service products use. technology_component is not a service definition."
+    },
+    {
+      "term": "module",
+      "definition": "A folder in a repository that holds one module's code and its own .draft folder, for example modules/postgres/.draft."
+    },
+    {
+      "term": "module .draft path",
+      "definition": "The repository-relative path of a module's .draft folder, recorded as sdpManifest.path on its registration and sent as modulePath."
+    },
+    {
+      "term": "module registration",
+      "definition": "A product_registration with kind service_definition or reference_architecture, identified by repository plus module .draft path, with its own owner, status, payload allowance and cache folder."
+    },
+    {
+      "term": "root product registration",
+      "definition": "A product_registration, kind product or absent, whose manifest is the repository root .draft/sdp.yaml."
+    },
+    {
+      "term": "handover",
+      "definition": "Recording on a module registration that it now owns a uid written centrally. Its next sync stores that uid in the module's cache folder, and the synced copy takes precedence; the central catalog file stays in place."
+    },
+    {
+      "term": "effective copy",
+      "definition": "The one copy of a uid that validation, the browser, diagrams, draft impact and references load. For a handed-over uid it is the central file until the first successful sync, then the synced copy."
+    },
+    {
+      "term": "version history",
+      "definition": "A definition's definitionVersion and its changelog, including the setups, requirementImplementations and deploymentPattern stored in earlier changelog entries for products pinned to those versions."
+    },
+    {
+      "term": "explicit removal",
+      "definition": "A module payload with action delete and empty files, sent when a push deletes a registered module's manifest; it removes only that module's cache folder."
+    },
+    {
+      "term": "drafting table",
+      "definition": "The central workspace that holds registrations and receives synced objects."
+    },
+    {
+      "term": "preferred",
+      "definition": "The lifecycle status for a release that is in invest in the technology lifecycle. The other statuses are candidate, existing-only, deprecated and retired."
+    },
+    {
+      "term": "synthetic example data",
+      "definition": "Made-up repositories, products, teams and uids (example/..., 01JEXAMPL0-...) used only to show results. Technology names in examples are illustrations, not part of the framework."
+    }
+  ],
+  "edge_cases": [
+    {
+      "case": "A module folder has a .draft/definition.yaml but no registration.",
+      "expected": "The sender does not pack it, and if it is sent anyway the receiver refuses it. Nothing is registered automatically.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A registration exists but its status is pending or suspended.",
+      "expected": "The sender skips it and the receiver refuses its payload, as for inactive product registrations today.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "The sender cannot read the drafting table registrations.",
+      "expected": "The workflow still sends the root product payload exactly when today's workflow would send it, sends no module payload, and then fails with \"cannot read the drafting table registrations for <owner>/<name>\".",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A module payload is exactly 65,000 bytes, or one byte more.",
+      "expected": "65,000 bytes is accepted; 65,001 bytes is refused for that module only, and other modules in the repository still sync.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A module's definition.yaml is deleted.",
+      "expected": "If the push deletes the manifest, the sender sends action delete for that modulePath and only that module's cache folder is removed. If the manifest is missing without a delete payload, the cached copy is kept.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "Two registrations in one repository name the same sdpManifest.path.",
+      "expected": "Validation refuses the duplicate registration, whatever their kinds.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A payload's repository.id does not match the pinned repository.id.",
+      "expected": "The payload is refused, as today.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A push changes code in a module but not its .draft manifest.",
+      "expected": "No module payload is sent for that module.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "definition.yaml contains a deprecated ai_gateway, a technology component, or two objects.",
+      "expected": "The receiver refuses the payload and names the file.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A repository with module registrations also sends a root product payload, but has no product registration.",
+      "expected": "The root payload is refused with 'no product registration for <owner>/<name>'; module registrations are not used for it.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A product sync or product delete runs in a repository that also has module registrations.",
+      "expected": "Only the product's own cached files change; module cache folders stay.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A synced definition has no definitionVersion, setups or deploymentPattern.",
+      "expected": "It syncs and validates as a v1.29.0 definition does.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A synced definition describes a different technology release from another synced definition.",
+      "expected": "Each is its own definition with its own uid and registration, as v1.30 decided; sync does not merge them.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A scheduled run finds an active registration whose module manifest does not exist.",
+      "expected": "The run skips that registration, sends nothing and ends successfully. Restoring the manifest in a push syncs it.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A handover is recorded but another registration syncs the same uid.",
+      "expected": "That sync is refused; exactly one registration owns the uid.",
+      "applies_to": [
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "case": "The first module sync after handover drops a changelog entry that a product pins.",
+      "expected": "The sync is accepted with the handover warning. Afterwards that product's pin fails validation, because the pinned version is no longer current or recorded, and draft impact still lists the product and writes \"WARNING <definition uid>: <product> has an invalid service pin; run draft validate\" to stderr, exit 0.",
+      "applies_to": [
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "case": "A handover is recorded but the module has not synced yet.",
+      "expected": "The central file stays effective, and products see no change.",
+      "applies_to": [
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "case": "A handed-over definition is explicitly deleted by its module.",
+      "expected": "The uid becomes unavailable and references to it are reported as removed by its owning registration; the central file does not become effective again.",
+      "applies_to": [
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "case": "A centrally written reference architecture is handed to a reference_architecture registration.",
+      "expected": "It keeps its uid, and products that follow it keep following it.",
+      "applies_to": [
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "case": "A module registration's sdpManifest.path is catalog/.draft or sdp.yaml/.draft.",
+      "expected": "Validation error naming the registration, because its cache folder would overlap the root product's cached catalog/ or sdp.yaml. modules/catalog/.draft is allowed.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A module registration is suspended, its manifest is changed or deleted, and it is later made active again.",
+      "expected": "A missed change is sent by the next scheduled run, because the cached copy differs from the manifest. A missed deletion is not sent by any later run; the cached copy stays until a push deletes that manifest again.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A push sync of an already cached module is refused or fails temporarily.",
+      "expected": "The previously cached copy stays effective. The next scheduled run sends the module again because its cached copy differs from the manifest, and keeps being refused while the content stays invalid.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "Two modules are pushed together, and the first one sent references the definition in the second, which is not yet stored.",
+      "expected": "The first is refused as an unresolved reference; the second is stored. The next scheduled run sends the first again, and it is accepted.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A module registration without a handover is explicitly deleted, or the registration itself is deleted.",
+      "expected": "Its uid is released, so another module, a product or the central catalog may use it. If the registration was deleted, its cache folder is orphaned and no longer loaded.",
+      "applies_to": [
+        "module-syncs"
+      ]
+    },
+    {
+      "case": "A handover is recorded and the module sends action delete before any successful sync.",
+      "expected": "Nothing is cached, so nothing is removed. The central file stays effective and the handover stays recorded.",
+      "applies_to": [
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "case": "After a successful handover, the central catalog file is deleted.",
+      "expected": "team_ci.py reports the DRIFT warning and exits 0 (D7). The handover stays valid, and the synced copy stays effective.",
+      "applies_to": [
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "case": "The central definition omits serviceRole because its folder makes it a definition, and the module copy is identical except for adding serviceRole: definition.",
+      "expected": "The first sync is accepted with no HANDOVER warning.",
+      "applies_to": [
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "case": "The handover record is removed after the module explicitly deleted the handed-over definition.",
+      "expected": "The uid stays unavailable and the central file does not become effective. Later edits or deletions of the central file are not DRIFT.",
+      "applies_to": [
+        "handover-keeps-identity"
+      ]
+    },
+    {
+      "case": "A handed-over definition must move to another module registration.",
+      "expected": "Delete the first registration, which makes the central file effective again, then record the handover on the second registration and sync it. Products keep resolving the uid throughout.",
+      "applies_to": [
+        "handover-keeps-identity"
+      ]
+    }
+  ]
+}
