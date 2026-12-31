@@ -297,10 +297,13 @@ class TemplateTests(unittest.TestCase):
         steps = self.steps("product-repo-sync.yml.tmpl")
         wait = steps[-1]
         self.assertEqual(wait["name"], "Await Central Result")
-        self.assertEqual(wait["env"]["GH_TOKEN"], "${{ steps.generate_token.outputs.token }}")
+        (dispatch,) = [s for s in steps if s.get("name") == "Dispatch SDP Payload to Central Workspace"]
+        self.assertEqual(dispatch["env"]["GH_TOKEN"], "${{ steps.generate_token.outputs.token }}")
         (pack,) = [s for s in steps if s.get("name") == "Pack SDP Payload"]
-        self.assertEqual(wait["env"]["CENTRAL_REPOSITORY"], pack["env"]["CENTRAL_REPOSITORY"])
-        self.assertIn("sdp_sync.py await-result", wait["run"])
+        self.assertEqual(dispatch["env"]["CENTRAL_REPOSITORY"], pack["env"]["CENTRAL_REPOSITORY"])
+        self.assertIn("sdp_sync.py await-result", dispatch["run"])
+        self.assertIn("for payload in", dispatch["run"])
+        self.assertLess(dispatch["run"].index("curl "), dispatch["run"].index("await-result"))
 
     def test_no_new_permissions(self) -> None:
         sender = yaml.safe_load((TEMPLATES / "product-repo-sync.yml.tmpl").read_text(encoding="utf-8"))

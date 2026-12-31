@@ -55,6 +55,10 @@ class FakeRunner:
             return done(self.status)
         if args[:3] == ["git", "rev-parse", "HEAD"]:
             return done(OUR + "\n")
+        if args[:2] == ["git", "rev-parse"] and "--verify" in args:
+            return done(returncode=1)
+        if args[:2] == ["git", "fetch"]:
+            return done(returncode=1)
         if args[:2] == ["git", "ls-remote"]:
             return done(f"{OUR if self.remote_tip is None else self.remote_tip}\t{args[-1]}\n")
         if args[:3] == ["gh", "pr", "view"]:
@@ -262,7 +266,7 @@ class PublishTests(unittest.TestCase):
         run = FakeRunner(status("?? .draft/framework/tools/__pycache__/sdp_sync.cpython-311.pyc"))
         outcome = sdp_sync.publish(RESULT, "main", run)
         self.assertEqual(outcome["status"], "unchanged")
-        self.assertEqual([c[:2] for c in run.calls], [["git", "status"]])
+        self.assertEqual([c[:2] for c in run.calls], [["git", "fetch"], ["git", "status"]])
 
 
 class AutoMergeTests(unittest.TestCase):

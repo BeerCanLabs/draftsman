@@ -981,8 +981,46 @@ def _pr_body(result: Mapping[str, Any], paths: list[str], confined: bool) -> str
     )
 
 
+def _sync_branch_on_remote(run: Runner, branch: str) -> bool:
+    proc = run(["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"])
+    return proc.returncode == 0 and bool((proc.stdout or "").strip())
+
+
+def carry_unmerged_sync_cache(run: Runner, workspace: Path, repository: str, branch: str) -> None:
+    """Keep cache files already published on draft-sync/<repo> when this run started from the default branch.
+
+    A later module sync checks out the default branch, so its working tree does not yet hold an
+    earlier module that is published and not merged. Restore that branch's cache, then put this
+    sync's own file changes back on top.
+    """
+    fetched = run(["git", "fetch", "origin", branch])
+    if fetched.returncode != 0 or not _sync_branch_on_remote(run, branch):
+        return
+    snapshot: dict[str, bytes | None] = {}
+    for path in changed_paths(run):
+        target = workspace / path
+        snapshot[path] = target.read_bytes() if target.is_file() else None
+    slug = product_slug(repository)
+    cache = f"{CACHE_ROOT.as_posix()}/{slug}"
+    legacy = f"{CACHE_ROOT.as_posix()}/{repository.replace('/', '_')}.yaml"
+    listed = run(["git", "ls-tree", "-r", "--name-only", f"origin/{branch}", "--", cache, legacy])
+    for path in (listed.stdout or "").splitlines():
+        if path:
+            run(["git", "checkout", f"origin/{branch}", "--", path])
+    for path, content in snapshot.items():
+        target = workspace / path
+        if content is None:
+            if target.is_file():
+                target.unlink()
+            elif target.is_dir():
+                shutil.rmtree(target)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+
 def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool = False,
-            validate_workflow: str | None = None) -> dict[str, Any]:
+            validate_workflow: str | None = None, workspace: Path | None = None) -> dict[str, Any]:
     """Commit the receiver's changes to draft-sync/<product> and open or update its pull request against base."""
     if result.get("status") != "accepted":
         raise SyncError("only an accepted sync can be published")
@@ -996,6 +1034,7 @@ def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool 
     branch = SYNC_BRANCH_PREFIX + product
     outcome: dict[str, Any] = {"status": "unchanged", "branch": branch, "base": base, "changed": [], "confined": False,
                                "pullRequest": None, "autoMerge": "off"}
+    carry_unmerged_sync_cache(run, workspace or Path("."), repository, branch)
     paths = changed_paths(run)
     if not paths:
         return outcome
@@ -1006,7 +1045,8 @@ def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool 
     _ok(run, ["git", "add", "-A", "--", *paths], "git add")
     _ok(run, ["git", "-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}", "commit", "--no-verify", "-m", title,
               "-m", f"correlation id {result.get('correlationId')}"], "git commit")
-    # The branch is the receiver's own: each sync is a fresh snapshot on top of the default branch.
+    # The branch is the receiver's own: the commit sits on the default branch and includes every
+    # cache file already published on this branch and not yet merged.
     ours = _commit_sha(_ok(run, ["git", "rev-parse", "HEAD"], "git rev-parse"), "the commit that was just created")
     _push_sync_branch(run, branch)
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as handle:
@@ -1983,7 +2023,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         try:
             outcome = publish(result, args.base, subprocess_runner(args.workspace), auto_merge=args.auto_merge == "true",
-                              validate_workflow=args.validate_workflow)
+                              validate_workflow=args.validate_workflow, workspace=args.workspace)
         except SyncError as exc:
             outcome = {"status": "failed", "message": str(exc)}
         result["publish"] = outcome
@@ -2025,23 +2065,35 @@ def main(argv: list[str] | None = None) -> int:
             plan = json.loads(args.plan.read_text(encoding="utf-8"))
             args.output_dir.mkdir(parents=True, exist_ok=True)
             token = request_oidc_token(audience_for(args.central_repository)) if args.central_repository else None
-            for index, item in enumerate(plan.get("payloads") or []):
-                module_path = item.get("modulePath")
-                correlation = args.correlation_id
-                if module_path:
-                    correlation = f"{args.correlation_id}-{module_sync.cache_folder_name(module_path)}"
+        except (OSError, ValueError, SyncError) as exc:
+            print(f"sdp_sync pack-plan: {exc}", file=sys.stderr)
+            return 1
+        packed = 0
+        failures: list[str] = []
+        for index, item in enumerate(plan.get("payloads") or []):
+            module_path = item.get("modulePath")
+            correlation = args.correlation_id
+            if module_path:
+                correlation = f"{args.correlation_id}-{module_sync.cache_folder_name(module_path)}"
+            try:
                 payload = pack(
                     args.repo_root, args.repository, args.commit, args.ref, correlation, oidc_token=token,
                     module_path=module_path, kind=item.get("kind") if module_path else None,
                     action=item.get("action"),
                 )
-                stem = f"{index:02d}"
-                (args.output_dir / f"{stem}.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-                (args.output_dir / f"{stem}.id").write_text(correlation + "\n", encoding="utf-8")
-        except (OSError, ValueError, SyncError) as exc:
-            print(f"sdp_sync pack-plan: {exc}", file=sys.stderr)
+            except SyncError as exc:
+                label = f"modulePath {module_path}" if module_path else "the root product"
+                failures.append(f"{label}: {exc}")
+                print(f"sdp_sync pack-plan: {label}: {exc}", file=sys.stderr)
+                continue
+            stem = f"{packed:02d}"
+            (args.output_dir / f"{stem}.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            (args.output_dir / f"{stem}.id").write_text(correlation + "\n", encoding="utf-8")
+            packed += 1
+        print(f"packed {packed} payload(s)")
+        if failures:
+            (args.output_dir / "pack-failures.txt").write_text("\n".join(failures) + "\n", encoding="utf-8")
             return 1
-        print(f"packed {len(plan.get('payloads') or [])} payload(s)")
         return 0
 
     try:

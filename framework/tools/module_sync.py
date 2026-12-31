@@ -177,16 +177,6 @@ def cache_relative_parts(path: Path, workspace: Path) -> tuple[str, ...] | None:
     return relative.parts
 
 
-def is_module_cache_file(path: Path, workspace: Path) -> bool:
-    parts = cache_relative_parts(path, workspace)
-    if not parts or len(parts) < 3:
-        return False
-    # <slug>/<module-folder>/<file>
-    return parts[1] not in ("catalog",) and parts[-1] in (DEFINITION_FILE, REFERENCE_ARCHITECTURE_FILE, *{
-        DEFINITION_FILE.replace(".yaml", ".yml"), REFERENCE_ARCHITECTURE_FILE.replace(".yaml", ".yml")
-    }) or (len(parts) >= 3 and parts[1] != "catalog" and parts[1] != "sdp.yaml")
-
-
 def orphaned_module_cache_dirs(workspace: Path) -> list[Path]:
     cache = workspace / CACHE_ROOT
     if not cache.is_dir():

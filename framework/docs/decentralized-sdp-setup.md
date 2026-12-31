@@ -191,7 +191,7 @@ A service-definition module syncs only `<path>/definition.yaml`. That file holds
 
 The cache folder is `.draft/external_sdps/<owner>__<name>/<module folder with '/' replaced by '__'>/`. A payload without `modulePath` is the root product sync. `modulePath` that is null or empty is refused. A module path with no matching registration is refused. New modules are not discovered or registered automatically.
 
-The sender workflow checks out the drafting table, plans which active registrations to send, and packs each one. A push sends a module when its manifest changed or was deleted. `workflow_dispatch` sends every active registration whose manifest exists. The 15-minute schedule sends every active registration whose manifest exists and is not yet cached or differs from its cached copy, and never sends delete. If the workflow cannot read the drafting table registrations, it still sends the root product payload when the product workflow would send it, sends no module payload, and then fails with `cannot read the drafting table registrations for <owner>/<name>`.
+The sender workflow checks out the drafting table, plans which active registrations to send, and packs each one. It sends those payloads one after another and waits for each result before sending the next. An oversized module is refused for that module only; the other modules still pack and sync, and the run then fails naming that module. A push sends a module when its manifest changed or was deleted. `workflow_dispatch` sends every active registration whose manifest exists. The 15-minute schedule sends every active registration whose manifest exists and is not yet cached or differs from its cached copy, and never sends delete. If the workflow cannot read the drafting table registrations, it still sends the root product payload when the product workflow would send it, sends no module payload, and then fails with `cannot read the drafting table registrations for <owner>/<name>`.
 
 An explicit module delete removes only that module's cache folder. Without a handover, that delete releases the uid. A refused module payload leaves the previously cached copy in place. A module cache folder that no registration matches is orphaned: it is not loaded, and `team_ci.py orphans` warns without deleting it.
 
@@ -208,7 +208,7 @@ The `client_payload` of the `sdp_updated` event is a `draft-sdp-sync/1` object:
 | `commit` | The commit SHA that was synced |
 | `ref` | The branch ref, `refs/heads/<defaultBranch>` |
 | `action` | `upsert`, or `delete` when `.draft/sdp.yaml` no longer exists |
-| `correlationId` | `<run id>-<run attempt>` of the product run; ties the central outcome back to it |
+| `correlationId` | `<run id>-<run attempt>` of the product run; a module payload uses `<run id>-<run attempt>-<module cache folder>`, for example `1234567890-1-modules__example-store` |
 | `files` | Map of repository path to file text: `.draft/sdp.yaml` and `.draft/catalog/**/*.yaml`, or the one module manifest |
 | `modulePath` | Optional. The registered module `.draft` folder. Absent means a root product sync |
 | `oidcToken` | The GitHub Actions OIDC token |
@@ -243,7 +243,7 @@ Each sync replaces the folder as a snapshot, so a file removed from the product 
 
 ## Pull Requests and Required Checks
 
-Nothing is pushed to the central default branch. `sdp_sync.py publish` commits the receiver's changes to a branch named `draft-sync/<owner>__<name>`, built fresh on top of the default branch for every sync and force-updated (the branch belongs to the receiver), and opens one pull request per product. Later syncs update the same pull request. The central catalog changes when someone merges it.
+Nothing is pushed to the central default branch. `sdp_sync.py publish` commits the receiver's changes to a branch named `draft-sync/<owner>__<name>` and opens one pull request per repository. Each receiver run checks out the default branch. If that sync branch already holds cache files that are not merged yet, publish restores them and then applies this sync's own file changes, so a later module sync from the same repository keeps an earlier module that is still waiting to merge. The commit is still built on the default branch and the branch is force-updated (the branch belongs to the receiver). Later syncs update the same pull request. The central catalog changes when someone merges it.
 
 With `DRAFT_SYNC_AUTO_MERGE=true` and no receiver App token, `publish` requests squash auto-merge **only** when every changed file is inside that product's cache folder (or its old flat file), apart from the two regenerated index files (`docs/assets/draft-indexes.json` and `.draft/AI_INDEX.md`). That request does not finish while a required approving review is still open. GitHub auto-merge does not honor a ruleset bypass actor, so arming it does not replace an approval. If a later sync changes anything else, auto-merge is turned off on that pull request so a reviewer sees it. If auto-merge cannot be enabled (for example, the repository setting is off), the pull request stays open and the result says so. The receiver App path does not arm auto-merge; [**DRAFT Sync Pull Request Merge**](#fully-automatic-merge) merges the pull request itself.
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -242,6 +243,20 @@ class ModuleSyncTests(unittest.TestCase):
         self.assertEqual(deleted.status, "accepted", deleted.message)
         self.assertFalse(self.cache("modules__load-balancer").exists())
         self.assertTrue((self.cache("modules__postgres") / "definition.yaml").is_file())
+        taken = yaml.safe_load((self.repo / "modules/postgres/.draft/definition.yaml").read_text(encoding="utf-8"))
+        taken["uid"] = LB_UID
+        taken["name"] = "Example Database replacement"
+        self.write_module("modules/cache/.draft/definition.yaml", taken)
+        self.write_registration("product-reg-infra-modules-cache.yaml", registration(
+            uid="01JEXAMP00-MR10", name="Example cache module", kind="service_definition",
+            sdpManifest={"mode": "git", "path": "modules/cache/.draft"},
+        ))
+        accepted = self.receive(self.pack_module("modules/cache/.draft"))
+        self.assertEqual(accepted.status, "accepted", accepted.message)
+        self.assertEqual(
+            yaml.safe_load((self.cache("modules__cache") / "definition.yaml").read_text(encoding="utf-8"))["uid"],
+            LB_UID,
+        )
 
     def test_root_payload_without_product_registration_is_refused(self) -> None:
         payload = {
@@ -272,6 +287,11 @@ class ModuleSyncTests(unittest.TestCase):
         self.assertEqual(result.status, "accepted", result.message)
         self.assertTrue((module_dir / "definition.yaml").is_file())
         self.assertTrue((central / ".draft/external_sdps/example-org__absence-service/sdp.yaml").is_file())
+        (product / ".draft" / "sdp.yaml").unlink()
+        deleted = identity.receive(central, sdp_sync.pack(product, "example-org/absence-service", COMMIT, "refs/heads/main", correlation_id="run-2"))
+        self.assertEqual(deleted.status, "accepted", deleted.message)
+        self.assertFalse((central / ".draft/external_sdps/example-org__absence-service/sdp.yaml").exists())
+        self.assertTrue((module_dir / "definition.yaml").is_file())
 
     def test_reference_architecture_syncs_from_its_own_file(self) -> None:
         self.write_module("architectures/edge/.draft/reference-architecture.yaml", {
@@ -319,6 +339,14 @@ class ModuleSyncTests(unittest.TestCase):
         self.assertIn("must not start with catalog", result.stdout)
 
         (self.table / "catalog/engineering/product-registrations/catalog-path.yaml").unlink()
+        self.write_registration("sdp-path.yaml", registration(
+            uid="01JEXAMP00-MR11", name="SDP path", kind="service_definition",
+            sdpManifest={"mode": "git", "path": "sdp.yaml/.draft"},
+        ))
+        result = run_validate(self.table)
+        self.assertIn("must not start with sdp.yaml", result.stdout)
+
+        (self.table / "catalog/engineering/product-registrations/sdp-path.yaml").unlink()
         self.write_registration("handover.yaml", registration(
             uid="01JEXAMP00-MR07", name="Empty handover", kind="service_definition",
             sdpManifest={"mode": "git", "path": "modules/other/.draft"},
@@ -361,9 +389,18 @@ class ModuleSyncTests(unittest.TestCase):
         self.assertIn("modules/load-balancer/.draft", paths)
         self.assertNotIn("modules/postgres/.draft", paths)
 
+        changed = dict(self.definition)
+        changed["description"] = "Changed after the cached copy was stored."
+        self.write_module("modules/postgres/.draft/definition.yaml", changed)
+        plan = sdp_sync.plan_sync(self.repo, REPOSITORY, self.table, "schedule", [])
+        resent = [item for item in plan["payloads"] if item.get("modulePath") == "modules/postgres/.draft"]
+        self.assertEqual(resent, [{"kind": "service_definition", "modulePath": "modules/postgres/.draft", "action": "upsert", "name": "Example database module"}])
+        self.write_module("modules/postgres/.draft/definition.yaml", self.definition)
+
         (self.repo / "modules/load-balancer/.draft/definition.yaml").unlink()
         plan = sdp_sync.plan_sync(self.repo, REPOSITORY, self.table, "schedule", [])
         self.assertEqual(plan["payloads"], [])
+        self.assertFalse(any(item.get("action") == "delete" for item in plan["payloads"]))
 
         plan = sdp_sync.plan_sync(
             self.repo, REPOSITORY, self.table, "push",
@@ -413,6 +450,83 @@ class ModuleSyncTests(unittest.TestCase):
         self.assertEqual(warned.returncode, 0, warned.stderr)
         self.assertIn("WARNING orphaned module cache .draft/external_sdps/example__infra-modules/modules__postgres has no registration", warned.stdout)
         self.assertTrue((self.cache("modules__postgres") / "definition.yaml").is_file())
+
+    def test_pack_plan_keeps_other_modules_when_one_is_oversized(self) -> None:
+        huge = dict(self.definition)
+        huge["description"] = "x" * 70_000
+        self.write_module("modules/postgres/.draft/definition.yaml", huge)
+        plan = {
+            "payloads": [
+                {"kind": "service_definition", "modulePath": "modules/postgres/.draft", "action": "upsert"},
+                {"kind": "service_definition", "modulePath": "modules/load-balancer/.draft", "action": "upsert"},
+            ]
+        }
+        plan_file = self.root / "plan.json"
+        plan_file.write_text(json.dumps(plan), encoding="utf-8")
+        out = self.root / "payloads"
+        packed = subprocess.run(
+            [sys.executable, str(TOOLS / "sdp_sync.py"), "pack-plan", "--repo-root", str(self.repo),
+             "--repository", REPOSITORY, "--commit", COMMIT, "--ref", "refs/heads/main",
+             "--correlation-id", "1234567890-1", "--plan", str(plan_file), "--output-dir", str(out)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(packed.returncode, 1, packed.stderr)
+        self.assertIn("modulePath modules/postgres/.draft", packed.stderr)
+        self.assertIn("at most 65000", packed.stderr)
+        self.assertTrue((out / "00.json").is_file())
+        self.assertFalse((out / "01.json").exists())
+        payload = json.loads((out / "00.json").read_text(encoding="utf-8"))
+        self.assertEqual(payload["modulePath"], "modules/load-balancer/.draft")
+        self.assertEqual((out / "00.id").read_text(encoding="utf-8").strip(), "1234567890-1-modules__load-balancer")
+        self.assertIn("modules/postgres/.draft", (out / "pack-failures.txt").read_text(encoding="utf-8"))
+
+    def test_two_module_publishes_from_the_default_branch_keep_both_caches(self) -> None:
+        origin = self.root / "origin.git"
+        subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin)], check=True, cwd=self.root)
+        subprocess.run(["git", "init", "-q", "-b", "main"], check=True, cwd=self.table)
+        for key, value in (("user.name", "t"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")):
+            subprocess.run(["git", "config", key, value], check=True, cwd=self.table)
+        subprocess.run(["git", "add", "-A"], check=True, cwd=self.table)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], check=True, cwd=self.table)
+        subprocess.run(["git", "remote", "add", "origin", str(origin)], check=True, cwd=self.table)
+        subprocess.run(["git", "push", "-q", "origin", "main"], check=True, cwd=self.table)
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "gh").write_text(
+            "#!/usr/bin/env bash\n"
+            'case "$1 $2" in\n'
+            '  "pr list") echo "[]" ;;\n'
+            '  "pr create") echo "https://github.com/example/drafting-table/pull/5" ;;\n'
+            '  "pr view") git rev-parse HEAD ;;\n'
+            "esac\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "gh").chmod(0o755)
+        env_path = f"{bin_dir}:{Path(sys.executable).parent}"
+        previous_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{env_path}:{previous_path}"
+        self.addCleanup(lambda: os.environ.__setitem__("PATH", previous_path))
+
+        def publish_current(result: sdp_sync.Result) -> None:
+            outcome = sdp_sync.publish(result.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)
+            self.assertEqual(outcome["status"], "published", outcome)
+
+        first = self.receive(self.pack_module("modules/postgres/.draft"))
+        self.assertEqual(first.status, "accepted", first.message)
+        publish_current(first)
+        subprocess.run(["git", "checkout", "-q", "main"], check=True, cwd=self.table)
+        subprocess.run(["git", "reset", "--hard", "HEAD"], check=True, cwd=self.table)
+        self.assertFalse(self.cache("modules__postgres").exists())
+        second = self.receive(self.pack_module("modules/load-balancer/.draft"))
+        self.assertEqual(second.status, "accepted", second.message)
+        publish_current(second)
+        branch = "draft-sync/example__infra-modules"
+        shown = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", f"origin/{branch}"],
+            check=True, cwd=self.table, capture_output=True, text=True,
+        ).stdout
+        self.assertIn(".draft/external_sdps/example__infra-modules/modules__postgres/definition.yaml", shown)
+        self.assertIn(".draft/external_sdps/example__infra-modules/modules__load-balancer/definition.yaml", shown)
 
     def test_existing_product_sync_tests_still_describe_root_sync(self) -> None:
         packed = sdp_sync.pack(

@@ -101,6 +101,8 @@ jobs:
             --output "$RUNNER_TEMP/sdp-plan.json"
 
       - name: Pack SDP Payload
+        id: pack
+        continue-on-error: true
         env:
           REPOSITORY: ${{ github.repository }}
           COMMIT: ${{ github.sha }}
@@ -123,9 +125,14 @@ jobs:
           GH_TOKEN: ${{ steps.generate_token.outputs.token }}
           CENTRAL_OWNER: ${{ github.repository_owner }}
           CENTRAL_REPO: ${{ secrets.DRAFT_CENTRAL_REPO_NAME }}
+          REPOSITORY: ${{ github.repository }}
+          CENTRAL_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.DRAFT_CENTRAL_REPO_NAME }}
+          AWAIT_MINUTES: ${{ vars.DRAFT_SYNC_AWAIT_MINUTES }}
         run: |
+          status=0
           for payload in "$RUNNER_TEMP"/sdp-payloads/*.json; do
             [ -f "$payload" ] || continue
+            stem=${payload%.json}
             jq -n --slurpfile payload "$payload" \
               '{event_type: "sdp_updated", client_payload: $payload[0]}' \
             | curl --fail-with-body --silent --show-error -X POST \
@@ -134,19 +141,7 @@ jobs:
                 -H "X-GitHub-Api-Version: 2022-11-28" \
                 --data @- \
                 "https://api.github.com/repos/$CENTRAL_OWNER/$CENTRAL_REPO/dispatches"
-          done
-
-      - name: Await Central Result
-        env:
-          GH_TOKEN: ${{ steps.generate_token.outputs.token }}
-          REPOSITORY: ${{ github.repository }}
-          CENTRAL_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.DRAFT_CENTRAL_REPO_NAME }}
-          AWAIT_MINUTES: ${{ vars.DRAFT_SYNC_AWAIT_MINUTES }}
-        run: |
-          status=0
-          for meta in "$RUNNER_TEMP"/sdp-payloads/*.id; do
-            [ -f "$meta" ] || continue
-            CORRELATION_ID=$(cat "$meta")
+            CORRELATION_ID=$(cat "$stem.id")
             python3 .draft-sync-tool/framework/tools/sdp_sync.py await-result \
               --central-repository "$CENTRAL_REPOSITORY" \
               --repository "$REPOSITORY" \
@@ -154,9 +149,21 @@ jobs:
               --timeout-minutes "${AWAIT_MINUTES:-20}" \
               --summary "$GITHUB_STEP_SUMMARY" || status=1
           done
+          exit "$status"
+
+      - name: Await Central Result
+        env:
+          PACK_OUTCOME: ${{ steps.pack.outcome }}
+        run: |
+          status=0
+          if [ -f "$RUNNER_TEMP/sdp-payloads/pack-failures.txt" ]; then
+            cat "$RUNNER_TEMP/sdp-payloads/pack-failures.txt"
+            status=1
+          fi
+          if [ "$PACK_OUTCOME" = "failure" ]; then status=1; fi
           FAIL_AFTER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("failAfter") or "")' "$RUNNER_TEMP/sdp-plan.json")
           if [ -n "$FAIL_AFTER" ]; then
             echo "$FAIL_AFTER"
-            exit 1
+            status=1
           fi
           exit "$status"
