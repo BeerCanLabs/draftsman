@@ -1,0 +1,7 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-SY01
+type: system
+name: Metrics platform
+catalogStatus: complete
+lifecycleStatus: preferred
+description: Synthetic system that receives metrics and logs.

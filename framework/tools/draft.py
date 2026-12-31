@@ -6,6 +6,7 @@ Usage:
     python3 framework/tools/draft.py migrate --ai-gateway --write [--workspace PATH]
     python3 framework/tools/draft.py migrate --retire-domain-layout --dry-run [--workspace PATH]
     python3 framework/tools/draft.py migrate --retire-domain-layout --write [--workspace PATH]
+    python3 framework/tools/draft.py impact <uid> [--format table|json] [--workspace PATH]
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ if str(TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(TOOLS_ROOT))
 
 import migrate_ai_gateway  # noqa: E402
+import version_change_impact  # noqa: E402
 from migrate_domain_layout import main as migrate_domain_layout_main  # noqa: E402
 
 
@@ -40,6 +42,10 @@ def build_parser() -> argparse.ArgumentParser:
     mode = migrate.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="List changes without writing files.")
     mode.add_argument("--write", action="store_true", help="Rewrite matching files in place.")
+    impact = subparsers.add_parser("impact", help="List products that consume a service definition.")
+    impact.add_argument("uid", help="Service definition uid.")
+    impact.add_argument("--format", choices=("table", "json"), default="table", help="Output format. Defaults to table.")
+    impact.add_argument("--workspace", type=Path, default=Path("."), help="Workspace root. Defaults to .")
     return parser
 
 
@@ -54,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.retire_domain_layout:
             return migrate_domain_layout_main(forwarded)
         parser.error("migrate requires --ai-gateway or --retire-domain-layout")
+    if args.command == "impact":
+        return version_change_impact.run_impact(args.uid, args.workspace.resolve(), args.format)
     parser.error(f"unknown command {args.command}")
     return 2
 

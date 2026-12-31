@@ -1,0 +1,23 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-PG03
+type: data_store_service
+name: PostgreSQL setups only
+deliveryModel: self-managed
+serviceRole: definition
+catalogStatus: incomplete
+lifecycleStatus: candidate
+productName: PostgreSQL
+productVersion: "16"
+primaryTechnologyComponent: 01JEXAMP00-TC01
+host: 01JEXAMP00-HS01
+definitionVersion: 1.0.0
+internalComponents:
+  - ref: 01JEXAMP00-TC01
+    role: database engine
+setups:
+  - id: single-zone
+    name: Single-zone
+    description: One database node in one zone
+  - id: multi-az
+    name: Multi-AZ
+    description: Standby in a second zone

@@ -5200,9 +5200,22 @@ function hostedOnQuery() {
   };
 }
 
+function consumingProductsMarkup(object) {
+  const block = object.consumingProducts;
+  if (!block) return '';
+  return `
+    <section class="section-card">
+      <h3>Consuming products</h3>
+      ${block.tableHtml || ''}
+      <div class="consuming-products-count">${escapeHtml(block.countLine || '0 consuming products')}</div>
+    </section>
+  `;
+}
+
 function definitionPatternMarkup(object) {
   const page = object.definitionPage;
-  if (!page) return '';
+  const consuming = consumingProductsMarkup(object);
+  if (!page) return consuming;
   const query = hostedOnQuery();
   const views = page.consumerViews || {};
   let consumer = null;
@@ -5213,9 +5226,14 @@ function definitionPatternMarkup(object) {
       consumerNote = (view && view.note) || `Product ${query.product} does not consume this definition`;
     } else if (view.highlight) {
       consumer = view;
+    } else if (view.consumes) {
+      consumer = view;
     }
   }
-  const setups = Array.isArray(page.setups) ? page.setups : [];
+  const requestedVersion = (consumer && consumer.savedVersion) || query.version || '';
+  const versionView = requestedVersion && page.versionViews ? page.versionViews[requestedVersion] : null;
+  const shownPage = versionView && versionView.page && !versionView.fallback ? versionView.page : page;
+  const setups = Array.isArray(shownPage.setups) ? shownPage.setups : [];
   const changelog = Array.isArray(page.changelog) ? page.changelog : [];
   const setupPanels = setups.map(setup => {
     const pinned = consumer && consumer.setup === setup.id;
@@ -5248,32 +5266,40 @@ function definitionPatternMarkup(object) {
       </table>
     </section>
   ` : '';
-  if (!page.showDeploymentPattern && !page.showRequirementsTable && !setupPanels && !changelogTable) return '';
+  if (!shownPage.showDeploymentPattern && !shownPage.showRequirementsTable && !setupPanels && !changelogTable && !consuming) return '';
   const versionNotes = [];
-  if (consumer && consumer.earlier && consumer.currentVersion) {
-    versionNotes.push(`<div class="definition-version-note">Current version: ${escapeHtml(consumer.currentVersion)}</div>`);
-    if (consumer.shownVersion) versionNotes.push(`<div class="definition-version-note">Showing version ${escapeHtml(consumer.shownVersion)}</div>`);
+  const earlierVersion = (consumer && consumer.earlier && consumer.shownVersion) || (versionView && !versionView.fallback && versionView.shownVersion) || '';
+  const currentVersion = (consumer && consumer.currentVersion) || object.definitionVersion || '';
+  if (earlierVersion && currentVersion && earlierVersion !== currentVersion) {
+    versionNotes.push(`<div class="definition-version-note">Current version: ${escapeHtml(currentVersion)}</div>`);
+    versionNotes.push(`<div class="definition-version-note">Showing version ${escapeHtml(earlierVersion)}</div>`);
   }
-  (consumer && consumer.notes ? consumer.notes : []).forEach(note => {
+  const notes = [];
+  (consumer && consumer.notes ? consumer.notes : []).forEach(note => notes.push(note));
+  (versionView && versionView.notes ? versionView.notes : []).forEach(note => {
+    if (!notes.includes(note)) notes.push(note);
+  });
+  notes.forEach(note => {
     versionNotes.push(`<div class="definition-version-note">${escapeHtml(note)}</div>`);
   });
   return `
     ${consumerNote ? `<div class="definition-consumer-note">${escapeHtml(consumerNote)}</div>` : ''}
     ${versionNotes.join('')}
-    ${page.showDeploymentPattern ? `
+    ${shownPage.showDeploymentPattern ? `
       <section class="section-card">
         <h3>Deployment pattern</h3>
-        ${page.basePatternHtml || ''}
-        ${page.definitionTableHtml ? `<h4>Requirements satisfied</h4>${page.definitionTableHtml}` : ''}
+        ${shownPage.basePatternHtml || ''}
+        ${shownPage.definitionTableHtml ? `<h4>Requirements satisfied</h4>${shownPage.definitionTableHtml}` : ''}
       </section>
-    ` : (page.definitionTableHtml ? `
+    ` : (shownPage.definitionTableHtml ? `
       <section class="section-card">
         <h3>Requirements satisfied</h3>
-        ${page.definitionTableHtml}
+        ${shownPage.definitionTableHtml}
       </section>
     ` : '')}
     ${setupPanels}
     ${changelogTable}
+    ${consuming}
   `;
 }
 
@@ -6907,6 +6933,7 @@ function renderDetailView() {
     detailBody = `
       ${headerMarkup}
       ${definitionPatternMarkup(object)}
+      ${object.definitionPage ? '' : consumingProductsMarkup(object)}
       ${architectureDetailMarkup(object, object, object)}
       ${secondaryDetailMarkup([
         { title: 'Delivery Details', body: deliveryModelDetailMarkup(object) },

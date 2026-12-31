@@ -1077,6 +1077,47 @@ def build_consumer_view(
     }
 
 
+def version_views_for_definition(
+    definition: dict[str, Any],
+    catalog: dict[str, dict[str, Any]],
+    groups: dict[str, dict[str, Any]],
+    active_group_ids: set[str],
+    require_disposition: bool,
+    *,
+    path: Path | None = None,
+    workspace_config: dict[str, Any] | None = None,
+    workspace_root: Path | None = None,
+) -> dict[str, Any]:
+    """Earlier changelog versions as definition-page snapshots for click-through."""
+    views: dict[str, Any] = {}
+    current = definition.get("definitionVersion")
+    for entry in definition.get("changelog") or []:
+        if not isinstance(entry, dict) or not _text(entry.get("version")):
+            continue
+        version = deployment_pattern.display_version(entry.get("version"))
+        if current and versions_equal(version, current):
+            continue
+        snapshot = version_snapshot(definition, version)
+        view = snapshot_object(definition, snapshot)
+        page = deployment_pattern.build_definition_page(
+            view,
+            catalog,
+            groups,
+            active_group_ids,
+            require_disposition,
+            path=path,
+            workspace_config=workspace_config,
+            workspace_root=workspace_root,
+        )
+        views[version] = {
+            "fallback": bool(snapshot.get("fallback")),
+            "shownVersion": snapshot.get("shownVersion") or version,
+            "notes": list(snapshot.get("notes") or []),
+            "page": page,
+        }
+    return views
+
+
 def consumer_diagram_content(
     sdp: dict[str, Any],
     catalog: dict[str, dict[str, Any]],

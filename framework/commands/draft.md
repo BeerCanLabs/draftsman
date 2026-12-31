@@ -33,6 +33,7 @@ vendored under `.draft/framework/draft-actions/` (company workspace).
 | `review` | `draft-actions/review.md` (routes to the `draftsman-review` skill) | Review an open PR for catalog correctness, or audit catalog content for quality and security compliance. |
 | `update` | `draft-actions/update.md` (routes to the `draftsman-update` skill) | Check for framework updates and guide a safe upgrade. |
 | `migrate` | `draft-actions/migrate.md` (direct action, no skill) | Propose listener-based replacements for deprecated relationship fields, or run the optional `ai_gateway` consolidation. |
+| `impact` | `draft-actions/impact.md` (direct action, no skill) | List products that consume a service definition, with owners, pins, and relied-on requirements. |
 | `validate` | `draft-actions/validate.md` (direct action, no skill) | Validate the DRAFT catalog and report fixes. *(Internal — called by `guide` and `review`. Works as a standalone verb but is not in the help table.)* |
 
 Once you have matched the verb, **read that action file and follow it exactly**,
@@ -75,5 +76,6 @@ Output **only** this table — no preamble, setup guides, or extra notes:
 | `/draft review` | Everyone | Review an open PR for catalog correctness, or audit catalog content for quality and security compliance. |
 | `/draft update` | Draft Admins | Check for DRAFT framework updates and guide a safe upgrade. |
 | `/draft migrate` | Engineering & Shared Services | Propose listener-based replacements for deprecated relationship fields, or run the optional AI gateway consolidation. |
+| `/draft impact` | Shared Services | List products that consume a service definition, with owners, pins, and relied-on requirements. |
 
 End with one line: `Run /draft <verb> to start, e.g. /draft guide.`

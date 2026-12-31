@@ -1,0 +1,15 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-PG07
+type: data_store_service
+name: PostgreSQL inferred instance
+deliveryModel: self-managed
+catalogStatus: incomplete
+lifecycleStatus: candidate
+productName: PostgreSQL
+productVersion: "16"
+primaryTechnologyComponent: 01JEXAMP00-TC01
+host: 01JEXAMP00-HS01
+deploymentConfigurations:
+  - id: single-zone
+    name: Single-zone
+    description: One database node in one zone

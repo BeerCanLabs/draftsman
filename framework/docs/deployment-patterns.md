@@ -54,3 +54,23 @@ deployment diagram, with the same hosted-on link. A requirement is met by the se
 `requirementImplementations` evidence uses a mechanism the requirement allows
 and references the consumed definition, and the pinned setup provides the
 requirement's capability. Gaps are displayed only.
+
+When a definition publishes a new `definitionVersion`, copy the setups,
+definition `requirementImplementations`, and `deploymentPattern` of the version
+being replaced into that version's changelog entry if products may stay pinned
+to it. A product pinned to an earlier version keeps seeing those stored
+satisfactions until it adopts the new version. If the earlier setups were not
+stored, the product sees the current ones and a note saying so.
+
+A major version is one that drops or weakens a requirement satisfaction a setup
+used to provide, or removes a setup. DRAFT cannot judge free-text evidence, so
+the owning team records `change: major` when a satisfaction is weakened. The
+impact list flags only dropped satisfactions.
+
+`draft impact <uid>` lists every consuming product, its owner, the version and
+setup it pinned, and the requirements it relies on that definition for. A
+requirement the current version dropped from the pinned setup is followed by
+`(dropped in <current version>)`. The definition page shows the same table in
+Consuming products. DRAFT produces the list only and sends no notices. The
+infrastructure team includes the impact list in its pull request and lets
+consuming owners know through its own channels.
