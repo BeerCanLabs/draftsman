@@ -13,6 +13,8 @@
 - Technology Standards implementation rows show Kind and lifecycle status with its meaning. When a service definition's own status differs, the Status cell adds that definition status.
 - Validation warning when a product uses a definition whose own `lifecycleStatus` is `deprecated` or `retired`. The product still validates.
 - Validation error when `serviceUses` names a definition the product no longer consumes after a technology-release move.
+- Validation error when `definitionVersion` is not `MAJOR.MINOR.PATCH` with an optional leading `v`.
+- Capability implementations may reference a host service definition.
 - [Technology Identity](framework/docs/technology-identity.md) and authoring-skill guidance that technology releases are separate definitions.
 
 ### Changed

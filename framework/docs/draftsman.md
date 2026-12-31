@@ -436,8 +436,8 @@ authentication capability, but no approved implementation is mapped yet. Which
 TechnologyComponent or service definition should satisfy it for this host, so the capability owner
 can review it?"
 
-Capability implementations must reference TechnologyComponents or service definitions (RuntimeService, DataStoreService, NetworkService) only. Do not
-put a Host, ProductComponent, SoftwareDeploymentPattern, or running service in a capability
+Capability implementations must reference TechnologyComponents or service definitions (Host, RuntimeService, DataStoreService, NetworkService) only. Do not
+put a ProductComponent, SoftwareDeploymentPattern, or running service instance in a capability
 lifecycle list. If a SaaS or managed platform is governed by lifecycle, it can be referenced directly as a service definition (or modeled as a TechnologyComponent when composing a custom deployable object from it).
 
 When modeling a dependency on a shared enterprise platform such as central

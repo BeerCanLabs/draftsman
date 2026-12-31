@@ -17,7 +17,8 @@ one technology at one technology release, named by `productName` and
 setups, and its own `definitionVersion` history.
 
 `definitionVersion` versions the definition itself: its pattern, setups, and the
-requirements they satisfy. It does not encode the technology release.
+requirements they satisfy. It is `MAJOR.MINOR.PATCH` with an optional leading
+`v`. It does not encode the technology release.
 `productVersion` keeps naming that release. The existing optional `version`
 field is unrelated. Two definitions of the same product at different releases
 may carry independent definition versions, for example `1.2.0` on the newer

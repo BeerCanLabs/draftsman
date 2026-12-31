@@ -26,6 +26,8 @@ SQL_2019 = "01JEXAMP00-SS19"
 CAP_UID = "01JEXAMP00-CAP1"
 DATA_UID = "01JEXAMP00-DC01"
 SDP_UID = "01JEXAMP00-SD01"
+HOST_UID = "01JEXAMP00-HS01"
+HOST_CAP_UID = "01JEXAMP00-CAP2"
 
 
 def write(path: Path, content: str) -> None:
@@ -255,6 +257,65 @@ class TechnologyIdentityValidationTests(unittest.TestCase):
             write_identity_workspace(workspace, runs_on=SQL_2019, service_uses=SQL_2019)
             result = run_validate(workspace)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_host_definition_may_be_a_capability_implementation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            write_identity_workspace(workspace)
+            dump(
+                workspace / "catalog" / "shared-services" / "hosts" / "linux-host.yaml",
+                {
+                    "schemaVersion": "1.0",
+                    "uid": HOST_UID,
+                    "type": "host",
+                    "name": "Example Linux Host",
+                    "catalogStatus": "stub",
+                    "serviceRole": "definition",
+                },
+            )
+            dump(
+                workspace / "configurations" / "capabilities" / "capability-compute-host.yaml",
+                {
+                    "schemaVersion": "1.0",
+                    "uid": HOST_CAP_UID,
+                    "type": "capability",
+                    "name": "Compute host",
+                    "description": "A managed host platform runs workloads.",
+                    "catalogStatus": "incomplete",
+                    "definitionOwner": {"provider": "local-workspace", "team": "platform"},
+                    "owner": {"team": "platform"},
+                    "domainLabel": {"name": "Compute"},
+                    "implementations": [{"ref": HOST_UID, "lifecycleStatus": "preferred"}],
+                },
+            )
+            result = run_validate(workspace)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("Set ref to an existing TechnologyComponent or service definition UID", result.stdout)
+
+    def test_definition_version_accepts_semver_with_optional_leading_v(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            write_identity_workspace(workspace)
+            path = workspace / "catalog" / "shared-services" / "data-store-services" / "sql-2019.yaml"
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            data["definitionVersion"] = "v1.2.0"
+            dump(path, data)
+            result = run_validate(workspace)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_definition_version_rejects_two_part_and_non_semver_values(self) -> None:
+        for invalid in ("2.3", "banana"):
+            with self.subTest(invalid=invalid):
+                with tempfile.TemporaryDirectory() as directory:
+                    workspace = Path(directory)
+                    write_identity_workspace(workspace)
+                    path = workspace / "catalog" / "shared-services" / "data-store-services" / "sql-2019.yaml"
+                    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+                    data["definitionVersion"] = invalid
+                    dump(path, data)
+                    result = run_validate(workspace)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("definitionVersion must be MAJOR.MINOR.PATCH", result.stdout)
 
     def test_example_catalog_still_validates(self) -> None:
         result = subprocess.run(

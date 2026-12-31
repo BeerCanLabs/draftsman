@@ -4850,7 +4850,7 @@ def validate_capability(
             continue
         ref = implementation.get("ref")
         target = catalog_by_id.get(str(ref)) if is_non_empty(ref) else None
-        if not target or target.get("type") not in {"technology_component", "runtime_service", "data_store_service", "network_service", "ai_gateway"}:
+        if not target or target.get("type") not in {"technology_component", "host", "runtime_service", "data_store_service", "network_service", "ai_gateway"}:
             failures.append(f"{context}: Set ref to an existing TechnologyComponent or service definition UID; capability lifecycle applies only to discrete vendor product versions or shared enterprise services")
         lifecycle_status = implementation.get("lifecycleStatus")
         if lifecycle_status not in VALID_IMPLEMENTATION_STATUSES:
@@ -5856,6 +5856,7 @@ SERVICE_DEFINITION_TYPES = {
     "ai_gateway",
 }
 DEPRECATED_DEFINITION_STATUSES = {"deprecated", "retired"}
+DEFINITION_VERSION_PATTERN = re.compile(r"^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 
 
 def _uid_list(value: Any) -> list[str]:
@@ -5899,8 +5900,8 @@ def validate_definition_version_field(
     version = obj.get("definitionVersion")
     if version is None or version == "":
         return
-    if not isinstance(version, str):
-        failures.append(f"{path}: Change field 'definitionVersion' to type str")
+    if not isinstance(version, str) or not DEFINITION_VERSION_PATTERN.match(version):
+        failures.append(f"{path}: definitionVersion must be MAJOR.MINOR.PATCH")
 
 
 def validate_technology_identity(
