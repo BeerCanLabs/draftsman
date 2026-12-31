@@ -3,6 +3,7 @@
 ### Compatibility Impact
 
 - Backward compatible. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. Service definitions may omit `lifecycleStatus`. A v1.29.0 product file without `serviceUses` validates unchanged. Optional `serviceUses` is checked only when present. No forced migration.
+- D51 now treats unmarked objects in the default `shared-services` folder as definitions. Adopters may see new `relationship-definition-endpoint` findings; run `validate.py` and refresh the baseline or mark `serviceRole`.
 
 ### Added
 
