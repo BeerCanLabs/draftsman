@@ -4615,7 +4615,7 @@ function technologyStandardsDomainDetailMarkup(group) {
           <span class="content-row-count">${pluralize(techCount, 'component')}</span>
         </h2>
         ${capabilityGroup.rows.length
-          ? `<ul class="tech-component-list">${technologyStandardsComponentRowsMarkup(capabilityGroup.rows)}</ul>`
+          ? technologyStandardsComponentRowsMarkup(capabilityGroup.rows)
           : '<p class="acceptable-use-empty-note">No Technology Components are mapped to this capability yet.</p>'}
       </section>
     `;

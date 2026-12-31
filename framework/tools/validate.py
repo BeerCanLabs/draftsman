@@ -5848,13 +5848,6 @@ def migrate_legacy_framework_source(workspace_root: Path) -> list[Path]:
     _stage_for_update_commit(workspace_root, staged)
     return changed
 
-SERVICE_DEFINITION_TYPES = {
-    "host",
-    "runtime_service",
-    "data_store_service",
-    "network_service",
-    "ai_gateway",
-}
 DEPRECATED_DEFINITION_STATUSES = {"deprecated", "retired"}
 
 

@@ -6,6 +6,7 @@ display text follow the approved sample.
 """
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -402,6 +403,50 @@ class TechnologyIdentityBrowserTests(HarnessMixin, unittest.TestCase):
         page = self.render(browser_payload(objects, PILLARS), f"#view=detail&id={SQL_2016}")["page"]
         self.assertIn("Version 3.0.0", page)
         self.assertIn("Status: deprecated (being phased out)", page)
+
+
+class TechnologyIdentityGeneratedBrowserTests(HarnessMixin, unittest.TestCase):
+    def test_generated_technology_standards_keeps_declared_sample_order(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            write_identity_workspace(workspace)
+            out = Path(directory) / "site"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(GENERATE_BROWSER),
+                    "--workspace",
+                    str(workspace),
+                    "--output",
+                    str(out / "index.html"),
+                    "--skip-validation",
+                    "--skip-user-manual",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                cwd=str(REPO_ROOT),
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            payload_text = (out / "assets" / "browser-data.js").read_text(encoding="utf-8")
+            payload = json.loads(payload_text[payload_text.index("{") : payload_text.rindex("}") + 1])
+        domains = payload["indexes"]["domainCapability"]["domains"]
+        capability = next(
+            item
+            for domain in domains
+            for item in domain.get("capabilities") or []
+            if item.get("uid") == CAP_UID or item.get("id") == CAP_UID
+        )
+        self.assertEqual(
+            [entry.get("ref") for entry in capability.get("implementations") or []],
+            [SQL_2019, SQL_2016],
+        )
+        page = self.render(
+            payload,
+            "#view=technology-standards&domain=label:Data&capability=" + CAP_UID,
+        )["page"]
+        self.assertLess(page.index("SQL Server 2019"), page.index("SQL Server 2016"))
+        self.assertNotIn('<ul class="tech-component-list">', page)
 
 
 class TechnologyIdentityDocsTests(unittest.TestCase):

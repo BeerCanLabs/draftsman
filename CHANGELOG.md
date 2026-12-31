@@ -33,6 +33,7 @@
 - A variant error stays on that setup's panel and does not hide the base pattern. Definition pages are built only for definitions, including when instance role is inferred from location. A definition with neither `deploymentPattern` nor `setups` shows its Requirements satisfied table without an empty pattern diagram.
 - Whether an object is a definition is decided in one place: declared `serviceRole`, then workspace definition folders, then the default `shared-services` and `service-definitions` folders.
 - Technology Standards now shows service-definition implementations with their own Kind and status meaning, so two releases of one technology are readable as separate acceptable-use rows.
+- The generated Technology Standards index keeps each capability's declared implementation order, so SQL Server 2019 stays ahead of SQL Server 2016 when that is how the capability lists them.
 
 ### Migration Notes
 
