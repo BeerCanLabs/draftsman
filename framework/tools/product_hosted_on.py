@@ -286,11 +286,15 @@ def validate_service_uses(
         seen.add(definition_uid)
         definition = catalog.get(definition_uid)
         name = deployment_pattern.object_name(catalog, definition_uid, definition_uid)
-        if definition_uid not in consumed or not is_definition(
-            definition, workspace_config=workspace_config, workspace_root=workspace_root
-        ):
+        product_name = _text(obj.get("name")) or _text(obj.get("uid")) or "product"
+        if definition_uid not in consumed:
             failures.append(
-                f"{context}: ERROR serviceUses definition {definition_uid} is not a service definition this product consumes"
+                f"{path}: ERROR serviceUses[{index}]: {product_name} does not consume {name} ({definition_uid})"
+            )
+            continue
+        if not is_definition(definition, workspace_config=workspace_config, workspace_root=workspace_root):
+            failures.append(
+                f"{path}: ERROR serviceUses[{index}]: {product_name} does not consume {name} ({definition_uid})"
             )
             continue
         version = entry.get("version")

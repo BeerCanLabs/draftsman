@@ -200,6 +200,22 @@ class ProductHostedOnTests(unittest.TestCase):
         self.assertIn("Host kind: container", diagram)
         self.assertNotIn("Host kind: virtual machine", diagram)
 
+    def test_unconsumed_service_uses_matches_technology_identity_sample(self) -> None:
+        data = self.load_orders()
+        data["serviceUses"] = [{"definition": "01JEXAMP00-NS01"}]
+        self.write_orders(data)
+        result = run_validate(self.workspace)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            "ERROR serviceUses[0]: Orders does not consume Example Load Balancer (01JEXAMP00-NS01)",
+            result.stdout,
+        )
+
+    def test_inherited_edge_pin_is_consumed(self) -> None:
+        result = run_validate(FIXTURE)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("does not consume Example Load Balancer", result.stdout)
+
     def test_invalid_pins_fail_validation(self) -> None:
         data = self.load_orders()
         data["serviceUses"][0]["setup"] = "multi-region"

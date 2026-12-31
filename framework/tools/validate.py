@@ -5856,35 +5856,6 @@ def migrate_legacy_framework_source(workspace_root: Path) -> list[Path]:
 DEPRECATED_DEFINITION_STATUSES = {"deprecated", "retired"}
 
 
-def _uid_list(value: Any) -> list[str]:
-    if value in (None, "", "none"):
-        return []
-    if isinstance(value, list):
-        return [str(item) for item in value if item not in (None, "", "none")]
-    return [str(value)]
-
-
-def consumed_definition_uids(
-    sdp: dict[str, Any],
-    catalog_by_id: dict[str, dict[str, Any]],
-) -> set[str]:
-    """Definitions a product consumes through substrate, runsOn, or exposedThrough."""
-    consumed: set[str] = set()
-    for group in sdp.get("serviceGroups") or []:
-        if not isinstance(group, dict):
-            continue
-        consumed.update(_uid_list(group.get("substrate")))
-        consumed.update(_uid_list(group.get("exposedThrough")))
-        for entry in group.get("deployableObjects") or []:
-            ref = entry.get("ref") if isinstance(entry, dict) else entry
-            if not is_non_empty(ref):
-                continue
-            component = catalog_by_id.get(str(ref))
-            if isinstance(component, dict) and is_non_empty(component.get("runsOn")):
-                consumed.add(str(component.get("runsOn")))
-    return consumed
-
-
 def validate_technology_identity(
     objects: dict[Path, dict[str, Any]],
     catalog_by_id: dict[str, dict[str, Any]],
@@ -5899,31 +5870,14 @@ def validate_technology_identity(
         if not isinstance(obj, dict) or obj.get("type") != "software_deployment_pattern":
             continue
         product_name = str(obj.get("name") or obj.get("uid") or "product")
-        consumed = consumed_definition_uids(obj, catalog_by_id)
-        service_uses = obj.get("serviceUses")
-        if service_uses is None:
-            service_uses = []
-        if service_uses and not isinstance(service_uses, list):
-            failures.append(f"{path}: Change field 'serviceUses' to a list")
-            service_uses = []
-        for index, entry in enumerate(service_uses):
-            if not isinstance(entry, dict):
-                failures.append(f"{path}: ERROR serviceUses[{index}]: Change serviceUses entry to a mapping")
-                continue
-            definition_uid = entry.get("definition")
-            if not is_non_empty(definition_uid):
-                failures.append(f"{path}: ERROR serviceUses[{index}]: Add definition")
-                continue
-            definition_uid = str(definition_uid)
-            definition = catalog_by_id.get(definition_uid)
-            definition_name = (
-                str(definition.get("name") or definition_uid) if isinstance(definition, dict) else definition_uid
+        consumed = set(
+            product_hosted_on.consumption_links(
+                obj,
+                catalog_by_id,
+                workspace_config=workspace_config,
+                workspace_root=workspace_root,
             )
-            if definition_uid not in consumed:
-                failures.append(
-                    f"{path}: ERROR serviceUses[{index}]: {product_name} does not consume "
-                    f"{definition_name} ({definition_uid})"
-                )
+        )
 
         warned: set[str] = set()
         for definition_uid in sorted(consumed):

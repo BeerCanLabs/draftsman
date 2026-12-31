@@ -13,7 +13,7 @@
 - Technology identity rule: each technology release is its own service definition with its own `uid`, `productName`, `productVersion`, and `definitionVersion` history.
 - Technology Standards implementation rows show Kind and lifecycle status with its meaning. When a service definition's own status differs, the Status cell adds that definition status.
 - Validation warning when a product uses a definition whose own `lifecycleStatus` is `deprecated` or `retired`. The product still validates.
-- Validation error when `serviceUses` names a definition the product no longer consumes after a technology-release move.
+- One `serviceUses` validator checks unknown keys, duplicate definitions, version and setup pins, and that the named definition is consumed through `substrate`, `runsOn`, `exposedThrough`, or an inherited reference-architecture edge.
 - Validation error when `definitionVersion` is not `MAJOR.MINOR.PATCH` with an optional leading `v`.
 - Capability implementations may reference a host service definition.
 - [Technology Identity](framework/docs/technology-identity.md) and authoring-skill guidance that technology releases are separate definitions.
