@@ -2,11 +2,12 @@
 
 ### Compatibility Impact
 
-- Backward compatible. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. Service definitions may omit `lifecycleStatus`. Optional `serviceUses` on a product pattern is checked only when present. No forced migration.
+- Backward compatible. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. Service definitions may omit `lifecycleStatus`. A v1.29.0 product file without `serviceUses` validates unchanged. Optional `serviceUses` is checked only when present. No forced migration.
 
 ### Added
 
 - Optional `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` on runtime, data store, network, and host definitions.
+- Optional `serviceUses` on a software deployment pattern pins a consumed definition's version and setup. The product page shows hosted-on links, the pinned setup pattern, requirement marks, and a Services used table.
 - Setup `requirementImplementations` record the requirements each named setup satisfies, using the existing requirement evidence mechanisms.
 - The definition page shows the cloud-neutral pattern, Requirements satisfied tables, setup panels, version, and changelog. `generate_diagram.py --definition` writes the base pattern and one diagram per setup.
 - Technology identity rule: each technology release is its own service definition with its own `uid`, `productName`, `productVersion`, and `definitionVersion` history.
@@ -37,7 +38,7 @@
 
 ### Migration Notes
 
-- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition. Existing definitions without those fields continue to validate.
+- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition and add `serviceUses` on a product to pin a consumed definition version and setup. Existing definitions without those fields continue to validate.
 
 ## 1.29.0 - 2026-12-30
 

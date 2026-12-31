@@ -214,6 +214,7 @@ class DiagramModel:
     deployment_edges: list[DiagramEdge] = field(default_factory=list)  # one per entry of edges, with ports and hops
     devices: dict[str, DiagramNode] = field(default_factory=dict)  # edge device box uid -> its node (deployment view)
     row_devices: dict[str, str] = field(default_factory=dict)  # placed device drawn only in a row -> that box
+    pattern_lines_by_store: dict[str, list[str]] = field(default_factory=dict)
 
 
 # D2: object types that may appear one hop away from a placed object.
@@ -475,6 +476,8 @@ class Model:
         self._build_containers()
         self._build_exposure()
         self._build_ports()
+        self.pattern_lines_by_store: dict[str, list[str]] = {}
+        self._build_store_pattern_lines()
         self.layout_uid = ""  # uid of the honoured diagram_layout; "" when none
         self.layout_positions: dict[str, dict[str, int]] = {"logical": {}, "deployment": {}}
         self._read_layout()
@@ -1167,6 +1170,69 @@ class Model:
             names = [self.devices[box].name for box in boxes]
             self.deployment_edges.append(replace(edge, far_tech=far, hops=list(boxes), hop_names=names))
 
+    def _build_store_pattern_lines(self) -> None:
+        """Hosted-on and pinned pattern lines drawn inside a definition's store container."""
+        try:
+            import product_hosted_on
+        except ImportError:
+            from framework.tools import product_hosted_on
+        for store_uid in list(self.store_container_uids):
+            definition = self.catalog.get(store_uid)
+            if not definition or not definition.get("deploymentPattern"):
+                continue
+            pin = product_hosted_on.pin_for(self.sdp, store_uid)
+            consumed = product_hosted_on.consumption_links(self.sdp, self.catalog)
+            valid = product_hosted_on.pin_is_valid(self.sdp, definition, pin, set(consumed))
+            setup_id = ""
+            if valid and pin and str(pin.get("setup") or "").strip():
+                setup_id = str(pin.get("setup")).strip()
+            version = str((pin or {}).get("version") or "") or None
+            snapshot = product_hosted_on.version_snapshot(definition, version if valid else definition.get("definitionVersion"))
+            view = product_hosted_on.snapshot_object(definition, snapshot)
+            pattern = view.get("deploymentPattern") if isinstance(view.get("deploymentPattern"), dict) else {}
+            if setup_id and valid:
+                variant = None
+                for item in pattern.get("patternVariants") or []:
+                    if isinstance(item, dict) and str(item.get("setup") or "") == setup_id:
+                        variant = item
+                import deployment_pattern
+                pattern = deployment_pattern.apply_pattern_variant(pattern, variant, deployment_pattern._internal_index(view))
+            lines = [f"hosted on {definition.get('name') or store_uid}"]
+            host_kind = pattern.get("hostKind")
+            lines.append(f"Host kind: {str(host_kind).replace('_', ' ')}" if host_kind else "Host kind: not stated")
+            zones = {str(zone.get("id")): zone for zone in (pattern.get("networkZones") or []) if isinstance(zone, dict)}
+            members_by_zone: dict[str, list[str]] = {zone_id: [] for zone_id in zones}
+            unzoned: list[str] = []
+            import deployment_pattern
+            for group in pattern.get("serviceGroups") or []:
+                if not isinstance(group, dict):
+                    continue
+                labels = []
+                zone_for_group = ""
+                for member in group.get("members") or []:
+                    if not isinstance(member, dict):
+                        continue
+                    labels.append(deployment_pattern._member_label(member, view, self.catalog))
+                    zone_for_group = str(member.get("networkZone") or zone_for_group)
+                text = f"{group.get('name')}: {' | '.join(labels)}" if labels else str(group.get("name") or "")
+                if zone_for_group and zone_for_group in members_by_zone:
+                    members_by_zone[zone_for_group].append(text)
+                else:
+                    unzoned.append(text)
+            for zone_id, zone in zones.items():
+                title = str(zone.get("name") or zone_id)
+                if zone.get("tier"):
+                    title = f"{title} ({zone['tier']})"
+                lines.append(title)
+                lines.extend(members_by_zone.get(zone_id) or [])
+            if unzoned:
+                lines.append("No zone")
+                lines.extend(unzoned)
+            for item in pattern.get("externalInteractions") or []:
+                if isinstance(item, dict):
+                    lines.append(f"{item.get('purpose')} ({item.get('protocol')})")
+            self.pattern_lines_by_store[store_uid] = lines
+
     def _store_of(self, uid: str, substrate: str) -> str | None:
         """D45: the object a placed data component runs on; "" when runsOn is absent or unresolved; None for other objects.
 
@@ -1815,6 +1881,7 @@ def diagram_of(model: Model) -> DiagramModel:
         deployment_edges=list(model.deployment_edges),
         devices=dict(model.devices),
         row_devices=dict(model.row_devices),
+        pattern_lines_by_store=dict(model.pattern_lines_by_store),
     )
 
 
@@ -3686,7 +3753,8 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                                 pools[uid]["bottom"] = above
                         sx, sy, sw = lx + DEPLOY_PAD, above.hi, store_width(store)
                         s_lines = _wrap_to(store.name, sw)
-                        s_head = 18 + DEPLOY_LINE_H * (len(s_lines) - 1) + 6 + 13 + 8
+                        pattern_lines = list(getattr(model, "pattern_lines_by_store", {}).get(store.uid) or [])
+                        s_head = 18 + DEPLOY_LINE_H * (len(s_lines) - 1) + 6 + 13 + 8 + DEPLOY_LINE_H * len(pattern_lines)
                         inner: list[str] = []
                         saved = node_svgs
                         node_svgs = inner
@@ -3716,6 +3784,9 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                                 f'<rect class="chip chip-{chip_key("data_store_service")}" x="{sx + 10}" y="{chip_y}" width="{chip_w}" height="13" rx="3"/>'
                                 f'<text class="chip-t" x="{sx + 16}" y="{chip_y + 10}">{xml_text(chip_label("data_store_service"))}</text>'
                             )
+                        for line_index, pattern_line in enumerate(pattern_lines):
+                            line_y = sy + 18 + DEPLOY_LINE_H * (len(s_lines) - 1) + 6 + 13 + 8 + DEPLOY_LINE_H * line_index
+                            s_text += f'<text class="gl hosted-on-line" x="{sx + 10}" y="{line_y}">{xml_text(pattern_line)}</text>'
                         s_cls = "group store" + (" dashed" if not store.uid else "")
                         s_cls += " ret" if store.life == "retired" else " dep" if store.life == "deprecated" else ""
                         s_ident = f' data-id="{xml_text(store.uid)}"' if store.uid else ""

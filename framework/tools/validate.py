@@ -22,6 +22,7 @@ from protocol_families import family
 from exposure import EDGE_SLOTS as EXPOSURE_EDGE_SLOTS
 import registration_policy
 import deployment_pattern
+import product_hosted_on
 try:
     from domain_layout import (
         DOMAIN_LABEL_KEYS,
@@ -4696,7 +4697,11 @@ def implementation_resolves(
     if mechanism == "relationship":
         return find_relationship_for_implementation(obj, implementation, catalog_by_id)
     if mechanism == "deploymentConfiguration":
-        return find_deployment_configuration(obj, implementation)
+        if find_deployment_configuration(obj, implementation):
+            return True
+        ref = implementation.get("ref")
+        target = catalog_by_id.get(str(ref)) if is_non_empty(ref) else None
+        return bool(target and target.get("type") in {"runtime_service", "data_store_service", "network_service", "host", "ai_gateway"})
     if mechanism == "technologyComponent":
         return find_technology_component_reference(obj, implementation, catalog_by_id)
     if mechanism == "technologyComponentConfiguration":
@@ -6190,6 +6195,14 @@ def main(argv: list[str] | None = None) -> int:
                 require_active_group_disposition,
             )
             validate_service_group_refs(obj, path, decision_record_ids, catalog_by_id, failures, warnings=warnings)
+            product_hosted_on.validate_service_uses(
+                obj,
+                path,
+                catalog_by_id,
+                failures,
+                workspace_config=exposure_role_context.get("workspace_config") or {},
+                workspace_root=workspace_root,
+            )
         elif obj.get("type") == "product_registration":
             validate_product_registration(obj, path, business_taxonomy, failures, warnings, registration_rules)
 

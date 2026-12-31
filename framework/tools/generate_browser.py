@@ -31,6 +31,7 @@ if str(TOOLS_ROOT) not in sys.path:
 
 from catalog_indexes import build_domain_capability_index
 import deployment_pattern
+import product_hosted_on
 
 try:
     from indexes import build_catalog_indexes
@@ -1128,6 +1129,17 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
                     workspace_root=workspace_root,
                 )
                 else "",
+                "productPage": product_hosted_on.build_product_page(
+                    obj,
+                    registry,
+                    requirement_groups,
+                    active_group_ids,
+                    require_disposition,
+                    workspace_config=workspace_config,
+                    workspace_root=workspace_root,
+                )
+                if obj.get("type") == "software_deployment_pattern"
+                else None,
                 "definitionPage": deployment_pattern.build_definition_page(
                     obj,
                     registry,
@@ -1168,6 +1180,29 @@ def build_browser_payload(registry: dict[str, dict[str, Any]], workspace_root: P
         if tgt:
             inbound_entry = {**rel_entry, "sourceUid": src, "sourceName": registry.get(src, {}).get("name", "")}
             inbound_rels_by_uid.setdefault(tgt, []).append(inbound_entry)
+
+    product_pages = {
+        item["uid"]: item.get("productPage")
+        for item in browser_objects
+        if item.get("type") == "software_deployment_pattern" and item.get("productPage")
+    }
+    sdps_by_uid = {
+        str(obj.get("uid")): obj
+        for obj in objects
+        if obj.get("type") == "software_deployment_pattern"
+    }
+    for browser_obj in browser_objects:
+        page = browser_obj.get("definitionPage")
+        if not page:
+            continue
+        definition = registry.get(browser_obj["uid"]) or {}
+        views = {}
+        for product_uid, product_page in product_pages.items():
+            sdp = sdps_by_uid.get(product_uid)
+            if not sdp:
+                continue
+            views[product_uid] = product_hosted_on.build_consumer_view(definition, sdp, product_page)
+        page["consumerViews"] = views
 
     for browser_obj in browser_objects:
         uid = browser_obj["uid"]

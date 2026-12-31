@@ -502,7 +502,14 @@ function syncHashForListView() {
 }
 
 function syncHashForDetailView(id) {
-  setHashState({ view: 'detail', id });
+  const current = currentHashState();
+  const next = { view: 'detail', id };
+  if (current.get('id') === id) {
+    ['product', 'setup', 'version'].forEach(key => {
+      if (current.get(key)) next[key] = current.get(key);
+    });
+  }
+  setHashState(next);
 }
 
 function syncHashForTechnologyStandardsView() {
@@ -5183,21 +5190,53 @@ function abbDetailMarkup(object) {
   `;
 }
 
+function hostedOnQuery() {
+  const hash = currentHashState();
+  const search = new URLSearchParams(window.location.search || '');
+  return {
+    product: hash.get('product') || search.get('product') || '',
+    setup: hash.get('setup') || '',
+    version: hash.get('version') || search.get('version') || ''
+  };
+}
+
 function definitionPatternMarkup(object) {
   const page = object.definitionPage;
   if (!page) return '';
+  const query = hostedOnQuery();
+  const views = page.consumerViews || {};
+  let consumer = null;
+  let consumerNote = '';
+  if (query.product) {
+    const view = views[query.product];
+    if (!view || view.consumes === false) {
+      consumerNote = (view && view.note) || `Product ${query.product} does not consume this definition`;
+    } else if (view.highlight) {
+      consumer = view;
+    }
+  }
   const setups = Array.isArray(page.setups) ? page.setups : [];
   const changelog = Array.isArray(page.changelog) ? page.changelog : [];
-  const setupPanels = setups.map(setup => `
-    <section class="section-card definition-setup" id="setup-${escapeHtml(setup.id || '')}">
-      <h3>Setup: ${escapeHtml(setup.name || setup.id || '')}</h3>
+  const setupPanels = setups.map(setup => {
+    const pinned = consumer && consumer.setup === setup.id;
+    const titleExtra = pinned && consumer.earlier && consumer.shownVersion ? ` (version ${consumer.shownVersion})` : '';
+    return `
+    <section class="section-card definition-setup${pinned ? ' definition-setup-pinned' : ''}" id="setup-${escapeHtml(setup.id || '')}">
+      <h3>Setup: ${escapeHtml(setup.name || setup.id || '')}${escapeHtml(titleExtra)}</h3>
+      ${pinned ? `<div class="definition-pinned-by">${escapeHtml(consumer.pinnedBy || '')}</div>` : ''}
       ${setup.description ? `<div class="interaction-notes">${escapeHtml(setup.description)}</div>` : ''}
       ${setup.diagramHtml || ''}
       <h4>Requirements satisfied</h4>
       ${setup.tableHtml || '<div class="definition-none">No requirements satisfied recorded</div>'}
       ${setup.detailsHtml || ''}
+      ${pinned ? `
+        <h4>${escapeHtml(consumer.requirementsTitle || '')}</h4>
+        ${consumer.requirementsHtml || ''}
+        ${(consumer.gaps || []).map(gap => `<div class="definition-gap">${escapeHtml(gap)}</div>`).join('')}
+      ` : ''}
     </section>
-  `).join('');
+  `;
+  }).join('');
   const changelogTable = changelog.length ? `
     <section class="section-card">
       <h3>Changelog</h3>
@@ -5210,7 +5249,17 @@ function definitionPatternMarkup(object) {
     </section>
   ` : '';
   if (!page.showDeploymentPattern && !page.showRequirementsTable && !setupPanels && !changelogTable) return '';
+  const versionNotes = [];
+  if (consumer && consumer.earlier && consumer.currentVersion) {
+    versionNotes.push(`<div class="definition-version-note">Current version: ${escapeHtml(consumer.currentVersion)}</div>`);
+    if (consumer.shownVersion) versionNotes.push(`<div class="definition-version-note">Showing version ${escapeHtml(consumer.shownVersion)}</div>`);
+  }
+  (consumer && consumer.notes ? consumer.notes : []).forEach(note => {
+    versionNotes.push(`<div class="definition-version-note">${escapeHtml(note)}</div>`);
+  });
   return `
+    ${consumerNote ? `<div class="definition-consumer-note">${escapeHtml(consumerNote)}</div>` : ''}
+    ${versionNotes.join('')}
     ${page.showDeploymentPattern ? `
       <section class="section-card">
         <h3>Deployment pattern</h3>
@@ -6198,6 +6247,23 @@ function _sdpDeploymentMarkup(object) {
   return _sdpDiagramSectionMarkup('sdp-s-deployment', '02 — Deployment', 'Deployment pattern diagram', 'deployment', object);
 }
 
+function productHostedOnMarkup(object) {
+  const page = object.productPage;
+  if (!page) return '';
+  const groupLines = (page.groupLines || []).map(line => `<div class="hosted-on-row">${line.html || ''}</div>`).join('');
+  return `
+    <div class="sdp-section" id="sdp-s-hosted-on">
+      <div class="section-head"><div><span class="eyebrow">02b — Hosted on</span><h2>Hosted on</h2></div></div>
+      ${page.hostedOnHtml || ''}
+      ${groupLines}
+      <h3>Deployment diagram</h3>
+      ${page.diagramHtml || ''}
+      ${page.requirementsHtml || ''}
+      ${page.servicesHtml || ''}
+    </div>
+  `;
+}
+
 // Prefix every rule of the diagram page's stylesheet with .sdp-diagram-embed so
 // it cannot restyle the rest of the browser. :root rules become the container
 // itself (custom properties), html/body rules are dropped, dark-mode rules are
@@ -6635,6 +6701,7 @@ function _sdpDetailMarkup(object) {
         ${_sdpSectionNavMarkup(vm, object)}
         ${_sdpApplicationMarkup(object)}
         ${_sdpDeploymentMarkup(object)}
+        ${productHostedOnMarkup(object)}
         ${_sdpGroupsMarkup(object, vm)}
         ${_sdpDecisionsMarkup(object)}
         ${_sdpConnectionsTableMarkup(vm)}
@@ -6884,6 +6951,31 @@ function renderDetailView() {
   attachTopNavHandlers();
   attachSidebarHandlers();
   attachObjectLinkHandlers(pageRoot);
+  pageRoot.querySelectorAll('a.hosted-on').forEach(link => {
+    link.addEventListener('click', event => {
+      const href = link.getAttribute('href') || '';
+      const hashIndex = href.indexOf('#');
+      if (hashIndex < 0) return;
+      event.preventDefault();
+      const params = new URLSearchParams(href.slice(hashIndex + 1));
+      const search = href.includes('?') ? new URLSearchParams(href.slice(href.indexOf('?') + 1, hashIndex)) : new URLSearchParams();
+      const id = params.get('id');
+      if (!id || !objectLookup[id]) return;
+      navHistory.push(object.id);
+      currentDetailId = id;
+      const next = { view: 'detail', id };
+      const product = params.get('product') || search.get('product');
+      const setup = params.get('setup');
+      const version = params.get('version') || search.get('version');
+      if (product) next.product = product;
+      if (setup) next.setup = setup;
+      if (version) next.version = version;
+      setHashState(next);
+      renderDetailView();
+      const panel = setup ? document.getElementById(`setup-${setup}`) : null;
+      if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
   if (object.type === 'software_deployment_pattern') {
     _sdpAttachHandlers(object, object._sdpVm);
     delete object._sdpVm;

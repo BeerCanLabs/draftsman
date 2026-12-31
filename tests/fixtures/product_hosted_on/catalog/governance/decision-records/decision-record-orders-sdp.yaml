@@ -1,0 +1,11 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-DR02
+type: decision_record
+name: Orders deployment decisions
+category: decision
+status: accepted
+catalogStatus: complete
+lifecycleStatus: preferred
+owner:
+  team: orders-team
+decisionRationale: Synthetic decisions that satisfy the always-on deployment pattern requirements.

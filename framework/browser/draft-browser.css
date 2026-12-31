@@ -2891,3 +2891,9 @@ a.tech-component-name:hover, a.tech-component-name:focus-visible { text-decorati
 .definition-requirements { width: 100%; }
 .definition-setup-details { margin-top: 8px; }
 .definition-setup-details-title { font-weight: 600; }
+.definition-setup-pinned { outline: 2px solid var(--accent, #2563eb); }
+.hosted-on { display: inline-block; }
+.hosted-on-row { margin: 6px 0 10px; }
+.consumer-definition { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 8px 0; }
+.consumer-definition-name { font-weight: 600; }
+.product-gap-count, .product-pin-note, .definition-gap, .definition-consumer-note, .definition-version-note { margin-top: 8px; }

@@ -1,0 +1,10 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-PC01
+type: product_component
+name: Storefront
+repoUrl: https://example.invalid/storefront
+owner:
+  team: web-team
+classification: api-service
+runtimeRequirement: Storefront runs as an API service.
+catalogStatus: incomplete

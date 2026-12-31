@@ -1,0 +1,66 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-RG01
+type: requirement_group
+name: Example Product Requirements
+description: Synthetic workspace requirements used by the pattern-and-setups fixture.
+catalogStatus: complete
+activation: workspace
+appliesTo:
+  - software_deployment_pattern
+  - data_store_service
+requirements:
+  - id: availability-target
+    description: The product must be available 99.9% of the time.
+    relatedCapability: 01JEXAMP00-CA02
+    requirementMode: mandatory
+    naAllowed: false
+    minimumSatisfactions: 1
+    validAnswerTypes:
+      - internalComponent
+      - deploymentConfiguration
+    canBeSatisfiedBy:
+      - mechanism: internalComponent
+        criteria:
+          capability: 01JEXAMP00-CA02
+      - mechanism: deploymentConfiguration
+        criteria:
+          capability: 01JEXAMP00-CA02
+  - id: encryption-at-rest
+    description: Data must be encrypted at rest.
+    relatedCapability: 01JEXAMP00-CA03
+    requirementMode: mandatory
+    naAllowed: false
+    minimumSatisfactions: 1
+    validAnswerTypes:
+      - field
+      - decisionRecord
+      - deploymentConfiguration
+    canBeSatisfiedBy:
+      - mechanism: field
+        key: encryptionAtRest
+      - mechanism: decisionRecord
+        key: encryption.atRest
+      - mechanism: deploymentConfiguration
+        criteria:
+          capability: 01JEXAMP00-CA03
+  - id: backup-storage
+    description: Backups must be stored in durable backup storage.
+    relatedCapability: 01JEXAMP00-CA01
+    requirementMode: mandatory
+    naAllowed: true
+    minimumSatisfactions: 1
+    validAnswerTypes:
+      - decisionRecord
+    canBeSatisfiedBy:
+      - mechanism: decisionRecord
+        key: backup.storage
+  - id: data-retention
+    description: Data must be retained for 7 years.
+    requirementMode: mandatory
+    naAllowed: true
+    minimumSatisfactions: 1
+    validAnswerTypes:
+      - decisionRecord
+    canBeSatisfiedBy:
+      - mechanism: decisionRecord
+        key: dataRetention

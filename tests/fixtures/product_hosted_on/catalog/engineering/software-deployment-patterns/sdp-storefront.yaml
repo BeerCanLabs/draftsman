@@ -1,0 +1,35 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-SD03
+type: software_deployment_pattern
+name: Storefront
+catalogStatus: incomplete
+lifecycleStatus: candidate
+owner:
+  team: web-team
+followsReferenceArchitecture: 01JEXAMP00-RA01
+deploymentTargets: example-storefront-boundary
+availabilityRequirement: Storefront records availability on the product.
+dataClassification: internal
+failureDomain: Storefront fails within the storefront deployment boundary.
+patternDeviations: none
+networkZones:
+  - id: app
+    name: Application
+    tier: application
+serviceGroups:
+  - name: storefront
+    deploymentTarget: example-storefront-boundary
+    substrate: 01JEXAMP00-HS01
+    deployableObjects:
+      - ref: 01JEXAMP00-PC01
+        diagramTier: application
+        networkZone: app
+serviceUses:
+  - definition: 01JEXAMP00-NS01
+    version: 1.0.0
+    setup: standard
+decisionRecords:
+  - ref: 01JEXAMP00-DR02
+    key: externalDependencies
+  - ref: 01JEXAMP00-DR02
+    key: noCrossBoundaryConnections
