@@ -4850,7 +4850,7 @@ def validate_capability(
             continue
         ref = implementation.get("ref")
         target = catalog_by_id.get(str(ref)) if is_non_empty(ref) else None
-        if not target or target.get("type") not in {"technology_component", "runtime_service", "data_store_service", "network_service", "ai_gateway"}:
+        if not target or target.get("type") not in {"technology_component", "host", "runtime_service", "data_store_service", "network_service", "ai_gateway"}:
             failures.append(f"{context}: Set ref to an existing TechnologyComponent or service definition UID; capability lifecycle applies only to discrete vendor product versions or shared enterprise services")
         lifecycle_status = implementation.get("lifecycleStatus")
         if lifecycle_status not in VALID_IMPLEMENTATION_STATUSES:
@@ -5848,6 +5848,103 @@ def migrate_legacy_framework_source(workspace_root: Path) -> list[Path]:
     _stage_for_update_commit(workspace_root, staged)
     return changed
 
+DEPRECATED_DEFINITION_STATUSES = {"deprecated", "retired"}
+
+
+def _uid_list(value: Any) -> list[str]:
+    if value in (None, "", "none"):
+        return []
+    if isinstance(value, list):
+        return [str(item) for item in value if item not in (None, "", "none")]
+    return [str(value)]
+
+
+def consumed_definition_uids(
+    sdp: dict[str, Any],
+    catalog_by_id: dict[str, dict[str, Any]],
+) -> set[str]:
+    """Definitions a product consumes through substrate, runsOn, or exposedThrough."""
+    consumed: set[str] = set()
+    for group in sdp.get("serviceGroups") or []:
+        if not isinstance(group, dict):
+            continue
+        consumed.update(_uid_list(group.get("substrate")))
+        consumed.update(_uid_list(group.get("exposedThrough")))
+        for entry in group.get("deployableObjects") or []:
+            ref = entry.get("ref") if isinstance(entry, dict) else entry
+            if not is_non_empty(ref):
+                continue
+            component = catalog_by_id.get(str(ref))
+            if isinstance(component, dict) and is_non_empty(component.get("runsOn")):
+                consumed.add(str(component.get("runsOn")))
+    return consumed
+
+
+def validate_technology_identity(
+    objects: dict[Path, dict[str, Any]],
+    catalog_by_id: dict[str, dict[str, Any]],
+    failures: list[str],
+    warnings: list[str],
+    *,
+    workspace_config: dict[str, Any] | None = None,
+    workspace_root: Path | None = None,
+) -> None:
+    """Technology releases are separate definitions; acceptable use is lifecycle, not semver."""
+    for path, obj in objects.items():
+        if not isinstance(obj, dict) or obj.get("type") != "software_deployment_pattern":
+            continue
+        product_name = str(obj.get("name") or obj.get("uid") or "product")
+        consumed = consumed_definition_uids(obj, catalog_by_id)
+        service_uses = obj.get("serviceUses")
+        if service_uses is None:
+            service_uses = []
+        if service_uses and not isinstance(service_uses, list):
+            failures.append(f"{path}: Change field 'serviceUses' to a list")
+            service_uses = []
+        for index, entry in enumerate(service_uses):
+            if not isinstance(entry, dict):
+                failures.append(f"{path}: ERROR serviceUses[{index}]: Change serviceUses entry to a mapping")
+                continue
+            definition_uid = entry.get("definition")
+            if not is_non_empty(definition_uid):
+                failures.append(f"{path}: ERROR serviceUses[{index}]: Add definition")
+                continue
+            definition_uid = str(definition_uid)
+            definition = catalog_by_id.get(definition_uid)
+            definition_name = (
+                str(definition.get("name") or definition_uid) if isinstance(definition, dict) else definition_uid
+            )
+            if definition_uid not in consumed:
+                failures.append(
+                    f"{path}: ERROR serviceUses[{index}]: {product_name} does not consume "
+                    f"{definition_name} ({definition_uid})"
+                )
+
+        warned: set[str] = set()
+        for definition_uid in sorted(consumed):
+            definition = catalog_by_id.get(definition_uid)
+            if not isinstance(definition, dict):
+                continue
+            if not deployment_pattern.is_definition_object(
+                definition,
+                path=next((item_path for item_path, item in objects.items() if item is definition), None),
+                workspace_config=workspace_config,
+                workspace_root=workspace_root,
+            ):
+                continue
+            status = definition.get("lifecycleStatus")
+            if status not in DEPRECATED_DEFINITION_STATUSES:
+                continue
+            if definition_uid in warned:
+                continue
+            warned.add(definition_uid)
+            definition_name = str(definition.get("name") or definition_uid)
+            warnings.append(
+                f"WARNING {product_name} uses {definition_name} ({definition_uid}), "
+                f"whose lifecycleStatus is {status}"
+            )
+
+
 def main(argv: list[str] | None = None) -> int:
 
     args = parse_args(argv or sys.argv[1:])
@@ -6095,6 +6192,15 @@ def main(argv: list[str] | None = None) -> int:
             validate_service_group_refs(obj, path, decision_record_ids, catalog_by_id, failures, warnings=warnings)
         elif obj.get("type") == "product_registration":
             validate_product_registration(obj, path, business_taxonomy, failures, warnings, registration_rules)
+
+    validate_technology_identity(
+        objects,
+        catalog_by_id,
+        failures,
+        warnings,
+        workspace_config=exposure_role_context.get("workspace_config") or {},
+        workspace_root=workspace_root,
+    )
 
     if args.deployment_ready:
         sdp_uid, target_uid = args.deployment_ready

@@ -2868,6 +2868,10 @@ a.tech-component-name { text-decoration: none; }
 a.tech-component-name:hover, a.tech-component-name:focus-visible { text-decoration: underline; color: var(--accent-2, var(--accent)); }
 .tech-component-name.unresolved { color: var(--text-muted); font-style: italic; }
 .tech-component-go { color: var(--text-muted); text-decoration: none; }
+.tech-standards-impl-table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; }
+.tech-standards-impl-table th, .tech-standards-impl-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tech-standards-impl-table th { font-weight: 600; color: var(--text-muted); }
+.definition-version, .definition-status { margin-top: 4px; color: var(--text-muted); }
 
 /* ── Tile icons: framework pictogram or workspace image ─────────── */
 .tile-pictogram img { width: 28px; height: 28px; display: block; }

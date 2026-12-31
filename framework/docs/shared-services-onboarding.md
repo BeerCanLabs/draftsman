@@ -85,7 +85,7 @@ Author a `Host` YAML file in `catalog/shared-services/hosts/`:
 * Set `requirementGroups` to map the Host to standard workspace security profiles.
 
 ### Step 3: Define Shared Runtimes & Data Stores
-Author a `RuntimeService` or `DataStoreService` YAML file:
+Author a `RuntimeService` or `DataStoreService` YAML file. Catalog each technology release as its own definition: a different `productVersion` is a new object, not a new `definitionVersion` of the same object.
 * Declare `provisioningModel: deployable` or `reference-only`.
 * Reference the `host` substrate.
 * Define `deliveryModel` (`saas`, `paas`, `appliance`, or `self-managed`).

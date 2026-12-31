@@ -33,17 +33,6 @@ def sorted_objects(registry: dict[str, dict[str, Any]], object_type: str) -> lis
     )
 
 
-def implementation_sort_key(implementation: dict[str, Any], registry: dict[str, dict[str, Any]]) -> tuple[str, str, str, str]:
-    ref = str(implementation.get("ref") or "").strip()
-    target = registry.get(ref, {})
-    return (
-        str(target.get("vendor") or "").lower(),
-        object_name(target, ref).lower(),
-        str(implementation.get("lifecycleStatus") or "").lower(),
-        ref,
-    )
-
-
 def _tile_icon_for_capabilities(
     capabilities: list[dict[str, Any]],
     registry: dict[str, dict[str, Any]],
@@ -92,10 +81,8 @@ def build_domain_capability_index(registry: dict[str, dict[str, Any]]) -> dict[s
                 "configuration": implementation.get("configuration", ""),
                 "notes": implementation.get("notes", ""),
             }
-            for implementation in sorted(
-                (item for item in implementations if isinstance(item, dict)),
-                key=lambda item: implementation_sort_key(item, registry),
-            )
+            for implementation in implementations
+            if isinstance(implementation, dict)
         ]
         grouped.setdefault(tile_id, []).append(
             {

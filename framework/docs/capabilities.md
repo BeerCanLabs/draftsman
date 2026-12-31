@@ -153,19 +153,17 @@ standard.
 
 Each implementation entry contains:
 
-- `ref`: TechnologyComponent UID
-- `lifecycleStatus`: company disposition for using that TechnologyComponent
+- `ref`: TechnologyComponent or service definition UID
+- `lifecycleStatus`: company disposition for using that implementation
 - optional `configuration`: named TechnologyComponent configuration
 - optional `notes`
 
 The framework keeps vendor support facts on TechnologyComponents in
 `vendorLifecycle`. Company adoption lives here, on the capability mapping.
-Implementation entries must reference TechnologyComponents, not deployable
-service objects or running systems, because lifecycle disposition is a decision
-about a discrete vendor product and version. If a SaaS platform or managed
-service is governed by the lifecycle program, model the vendor product as a
-TechnologyComponent and compose the service-facing architecture separately as
-a deployable object.
+Implementation entries may reference a TechnologyComponent or a service
+definition (`runtime_service`, `data_store_service`, `network_service`, or
+`host`). Two definitions of the same technology at different releases can
+carry different statuses. See [Technology Identity](technology-identity.md).
 
 ## Technology Standards View
 
@@ -175,10 +173,15 @@ The generated browser's **Technology Standards** page (left nav, or
 `data` are separate tiles. Tiles sort alphabetically by name ignoring case,
 with Unassigned last. A legacy capability with only `domain` appears in the
 tile named by that domain. A capability with neither field appears in
-Unassigned, which is omitted when empty. Opening a tile shows the
-TechnologyComponents grouped by capability; opening a capability shows the
-capability owner, contact, lifecycle status, TechnologyComponent,
-vendor/product/version, configuration, and notes.
+Unassigned, which is omitted when empty. Opening a tile shows each
+capability's implementations in declared order, with Kind and Status.
+Status is the implementation lifecycle followed by its meaning:
+`preferred` (invested in and maintained), `existing-only` (maintained for
+existing use only), `candidate` (not yet adopted), `deprecated` (being
+phased out), `retired` (no longer available). When a service definition's
+own lifecycle differs, the Status cell adds that definition status. Opening
+a capability shows the capability owner, contact, and the same
+implementation table.
 
 ### Domain Tile Icons
 

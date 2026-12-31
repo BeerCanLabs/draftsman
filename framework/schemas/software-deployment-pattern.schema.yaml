@@ -24,6 +24,7 @@ optionalFields:
 - requirementImplementations
 - tierVariants
 - diagramOrder
+- serviceUses
 enumFields:
   catalogStatus:
   - stub
@@ -43,6 +44,7 @@ fieldTypes:
   followsReferenceArchitecture: str
   notes: dict
   diagramOrder: dict
+  serviceUses: list
 notes:
   optionalFields:
   - availabilityTarget
@@ -86,6 +88,7 @@ notes:
   requirementImplementations: list
   tierVariants: list
 collectionSchemas:
+  serviceUses: serviceUse
   scalingUnits: scalingUnit
   networkZones: networkZone
   serviceGroups: serviceGroup
@@ -363,9 +366,25 @@ fieldDescriptions:
   uid: Use the generated opaque UID for object identity. Do not edit it for display-name, product-name, or taxonomy changes.
   aliases: List prior or alternate human-readable names that should resolve to this object.
   diagramOrder: Optional box order for the generated diagrams. logical and deployment list {ref, position} entries. When present, diagramOrder wins over a legacy diagram_layout for this pattern.
+  serviceUses: Optional list of consumed service definitions. Moving to another technology release changes the definition uid, not definitionVersion.
   tierVariants: >
     Per-environment-tier architectural declarations for this SDP. Each entry references
     an environment_tier UID and captures where this SDP deploys (provider + region) and
     how individual service groups differ (replica count, autoscaling) in that tier.
     Approved SDPs should have a tierVariant for every active environment tier.
 uidPattern: ^[0-9A-HJKMNP-TV-Z]{10}-[0-9A-HJKMNP-TV-Z]{4}$
+
+serviceUse:
+  requiredFields:
+  - definition
+  optionalFields:
+  - version
+  - setup
+  fieldTypes:
+    definition: str
+    version: str
+    setup: str
+  fieldDescriptions:
+    definition: Reference the service definition this product consumes.
+    version: Optional definitionVersion the product pins. Technology release changes are a different definition, not a new version of this one.
+    setup: Optional setup id on that definition.

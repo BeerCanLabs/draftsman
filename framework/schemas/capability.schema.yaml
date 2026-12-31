@@ -67,7 +67,7 @@ implementation:
   - configuration
   - notes
   fieldDescriptions:
-    ref: Reference a TechnologyComponent or service definition (runtime_service, data_store_service, network_service) approved to satisfy this capability.
+    ref: Reference a TechnologyComponent or service definition (host, runtime_service, data_store_service, network_service) approved to satisfy this capability.
     lifecycleStatus: 'Record the company disposition for this implementation: candidate, preferred, existing-only, deprecated, or retired.'
   enumFields:
     lifecycleStatus:

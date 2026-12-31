@@ -7,7 +7,6 @@ requiredFields:
 - name
 - deliveryModel
 - catalogStatus
-- lifecycleStatus
 defaultOwnerRole: shared-services
 optionalFields:
 - listeners
@@ -17,6 +16,7 @@ optionalFields:
 - owner
 - tags
 - serviceRole
+- lifecycleStatus
 - host
 - primaryTechnologyComponent
 - internalComponents
@@ -243,7 +243,10 @@ fieldDescriptions:
   primaryTechnologyComponent: For self-managed services, reference the main TechnologyComponent that provides the runtime behavior.
   internalComponents: List additional TechnologyComponents that run inside the service.
   catalogStatus: Use stub, incomplete, or complete to describe catalog maturity, not company adoption disposition.
-  lifecycleStatus: Use candidate, preferred, existing-only, deprecated, or retired for this deployable service pattern.
+  lifecycleStatus: Optional. Use candidate, preferred, existing-only, deprecated, or retired for this deployable service pattern. The owning team sets it. A definition with no lifecycleStatus is valid.
+  definitionVersion: Optional semantic version of this service definition itself, MAJOR.MINOR.PATCH with an optional leading v. It versions the definition, not the technology release named by productVersion.
+  productName: Optional vendor product name. Together with productVersion it names one technology release; a different release is a separate definition.
+  productVersion: Optional vendor technology release. Maintenance patches within that release line stay on the same definition.
   aliases: List prior or alternate human-readable names that should resolve to this object.
   complianceCerts: Optional list of compliance certifications the vendor or appliance carries, such as SOC2 Type II or ISO27001. An empty list is valid and satisfies the SaaS and appliance compliance requirements.
 listener:
