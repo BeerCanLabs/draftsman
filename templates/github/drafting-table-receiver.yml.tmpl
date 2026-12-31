@@ -94,6 +94,7 @@ jobs:
       - name: Store Decentralized SDP Payload
         env:
           CENTRAL_REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ steps.receiver_token.outcome == 'success' && steps.receiver_token.outputs.token || github.token }}
         run: |
           python3 .draft/framework/tools/sdp_sync.py receive \
             --workspace . \

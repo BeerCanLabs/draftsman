@@ -758,6 +758,7 @@ def receive(workspace: Path, payload: dict[str, Any], *, central_repository: str
         check_payload(payload)
         repository = payload["repository"]
         slug = product_slug(repository)
+        overlay_open_sync_cache(workspace, repository)
         claims = verify_oidc_token(payload["oidcToken"], audience, fetch_github_jwks if keys is None else keys, now)
         module_path = payload.get("modulePath") if "modulePath" in payload else None
         registration = find_registration(workspace, repository, module_path if isinstance(module_path, str) else None)
@@ -981,42 +982,37 @@ def _pr_body(result: Mapping[str, Any], paths: list[str], confined: bool) -> str
     )
 
 
-def _sync_branch_on_remote(run: Runner, branch: str) -> bool:
-    proc = run(["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"])
-    return proc.returncode == 0 and bool((proc.stdout or "").strip())
+def overlay_open_sync_cache(workspace: Path, repository: str, run: Runner | None = None) -> None:
+    """Load the cache from an open sync pull request before receive applies this payload.
 
-
-def carry_unmerged_sync_cache(run: Runner, workspace: Path, repository: str, branch: str) -> None:
-    """Keep cache files already published on draft-sync/<repo> when this run started from the default branch.
-
-    A later module sync checks out the default branch, so its working tree does not yet hold an
-    earlier module that is published and not merged. Restore that branch's cache, then put this
-    sync's own file changes back on top.
+    The receiver checks out the default branch, so an earlier module or product file that is
+    published and not merged is not on disk yet. Overlaying that open branch lets receive
+    replace, delete, and check ownership against the cache that publish will keep.
+    A closed or leftover draft-sync branch is ignored.
     """
-    fetched = run(["git", "fetch", "origin", branch])
-    if fetched.returncode != 0 or not _sync_branch_on_remote(run, branch):
+    if not (workspace / ".git").exists():
         return
-    snapshot: dict[str, bytes | None] = {}
-    for path in changed_paths(run):
-        target = workspace / path
-        snapshot[path] = target.read_bytes() if target.is_file() else None
+    run = run or subprocess_runner(workspace)
+    branch = SYNC_BRANCH_PREFIX + product_slug(repository)
+    listed = run(["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number", "--limit", "1"])
+    if listed.returncode != 0:
+        return
+    try:
+        pulls = json.loads(listed.stdout or "[]")
+    except ValueError:
+        return
+    if not pulls:
+        return
+    fetched = run(["git", "fetch", "origin", branch])
+    if fetched.returncode != 0:
+        return
     slug = product_slug(repository)
     cache = f"{CACHE_ROOT.as_posix()}/{slug}"
     legacy = f"{CACHE_ROOT.as_posix()}/{repository.replace('/', '_')}.yaml"
-    listed = run(["git", "ls-tree", "-r", "--name-only", f"origin/{branch}", "--", cache, legacy])
-    for path in (listed.stdout or "").splitlines():
+    files = run(["git", "ls-tree", "-r", "--name-only", f"origin/{branch}", "--", cache, legacy])
+    for path in (files.stdout or "").splitlines():
         if path:
             run(["git", "checkout", f"origin/{branch}", "--", path])
-    for path, content in snapshot.items():
-        target = workspace / path
-        if content is None:
-            if target.is_file():
-                target.unlink()
-            elif target.is_dir():
-                shutil.rmtree(target)
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(content)
 
 
 def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool = False,
@@ -1034,7 +1030,6 @@ def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool 
     branch = SYNC_BRANCH_PREFIX + product
     outcome: dict[str, Any] = {"status": "unchanged", "branch": branch, "base": base, "changed": [], "confined": False,
                                "pullRequest": None, "autoMerge": "off"}
-    carry_unmerged_sync_cache(run, workspace or Path("."), repository, branch)
     paths = changed_paths(run)
     if not paths:
         return outcome
@@ -1045,8 +1040,9 @@ def publish(result: Mapping[str, Any], base: str, run: Runner, auto_merge: bool 
     _ok(run, ["git", "add", "-A", "--", *paths], "git add")
     _ok(run, ["git", "-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}", "commit", "--no-verify", "-m", title,
               "-m", f"correlation id {result.get('correlationId')}"], "git commit")
-    # The branch is the receiver's own: the commit sits on the default branch and includes every
-    # cache file already published on this branch and not yet merged.
+    # The branch is the receiver's own: each sync is a fresh snapshot on top of the default branch.
+    # Receive first overlays the cache from an open sync pull request, so this snapshot keeps
+    # unmerged sibling modules and still drops files this sync removed.
     ours = _commit_sha(_ok(run, ["git", "rev-parse", "HEAD"], "git rev-parse"), "the commit that was just created")
     _push_sync_branch(run, branch)
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as handle:

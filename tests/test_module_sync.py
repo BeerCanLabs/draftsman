@@ -495,7 +495,12 @@ class ModuleSyncTests(unittest.TestCase):
         (bin_dir / "gh").write_text(
             "#!/usr/bin/env bash\n"
             'case "$1 $2" in\n'
-            '  "pr list") echo "[]" ;;\n'
+            '  "pr list")\n'
+            '    if git rev-parse --verify --quiet refs/remotes/origin/draft-sync/example__infra-modules >/dev/null; then\n'
+            '      echo "[{\\"number\\":5,\\"url\\":\\"https://github.com/example/drafting-table/pull/5\\"}]"\n'
+            '    else\n'
+            '      echo "[]"\n'
+            '    fi ;;\n'
             '  "pr create") echo "https://github.com/example/drafting-table/pull/5" ;;\n'
             '  "pr view") git rev-parse HEAD ;;\n'
             "esac\n",
@@ -527,6 +532,188 @@ class ModuleSyncTests(unittest.TestCase):
         ).stdout
         self.assertIn(".draft/external_sdps/example__infra-modules/modules__postgres/definition.yaml", shown)
         self.assertIn(".draft/external_sdps/example__infra-modules/modules__load-balancer/definition.yaml", shown)
+
+        subprocess.run(["git", "checkout", "-q", "main"], check=True, cwd=self.table)
+        subprocess.run(["git", "reset", "--hard", "HEAD"], check=True, cwd=self.table)
+        (self.repo / "modules/postgres/.draft/definition.yaml").unlink()
+        deleted = self.receive(self.pack_module("modules/postgres/.draft", action="delete"))
+        self.assertEqual(deleted.status, "accepted", deleted.message)
+        publish_current(deleted)
+        shown = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", f"origin/{branch}"],
+            check=True, cwd=self.table, capture_output=True, text=True,
+        ).stdout
+        self.assertNotIn("modules__postgres/definition.yaml", shown)
+        self.assertIn("modules__load-balancer/definition.yaml", shown)
+
+    def test_closed_sync_branch_does_not_revive_an_unmerged_module(self) -> None:
+        origin = self.root / "origin.git"
+        subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin)], check=True, cwd=self.root)
+        subprocess.run(["git", "init", "-q", "-b", "main"], check=True, cwd=self.table)
+        for key, value in (("user.name", "t"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")):
+            subprocess.run(["git", "config", key, value], check=True, cwd=self.table)
+        subprocess.run(["git", "add", "-A"], check=True, cwd=self.table)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], check=True, cwd=self.table)
+        subprocess.run(["git", "remote", "add", "origin", str(origin)], check=True, cwd=self.table)
+        subprocess.run(["git", "push", "-q", "origin", "main"], check=True, cwd=self.table)
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "gh").write_text(
+            "#!/usr/bin/env bash\n"
+            'case "$1 $2" in\n'
+            '  "pr list") echo "[]" ;;\n'
+            '  "pr create") echo "https://github.com/example/drafting-table/pull/5" ;;\n'
+            '  "pr view") git rev-parse HEAD ;;\n'
+            "esac\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "gh").chmod(0o755)
+        previous_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{bin_dir}:{Path(sys.executable).parent}:{previous_path}"
+        self.addCleanup(lambda: os.environ.__setitem__("PATH", previous_path))
+        first = self.receive(self.pack_module("modules/postgres/.draft"))
+        self.assertEqual(first.status, "accepted", first.message)
+        self.assertEqual(sdp_sync.publish(first.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"], "published")
+        subprocess.run(["git", "checkout", "-q", "main"], check=True, cwd=self.table)
+        subprocess.run(["git", "reset", "--hard", "HEAD"], check=True, cwd=self.table)
+        second = self.receive(self.pack_module("modules/load-balancer/.draft"))
+        self.assertEqual(second.status, "accepted", second.message)
+        self.assertEqual(sdp_sync.publish(second.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"], "published")
+        shown = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", "origin/draft-sync/example__infra-modules"],
+            check=True, cwd=self.table, capture_output=True, text=True,
+        ).stdout
+        self.assertNotIn("modules__postgres/definition.yaml", shown)
+        self.assertIn("modules__load-balancer/definition.yaml", shown)
+
+    def test_product_catalog_drop_stays_dropped_on_the_open_sync_branch(self) -> None:
+        product = self.root / "product"
+        central = self.root / "central"
+        shutil.copytree(ROOT / "tests/fixtures/sdp_sync/product_repo", product)
+        shutil.copytree(ROOT / "tests/fixtures/sdp_sync/central_workspace", central)
+        catalog = product / ".draft" / "catalog"
+        catalog.mkdir(parents=True)
+        (catalog / "keep.yaml").write_text(
+            "schemaVersion: '1.0'\nuid: 01M7SYNC02-PC11\ntype: product_component\nname: Keep\ncatalogStatus: stub\n",
+            encoding="utf-8",
+        )
+        (catalog / "drop.yaml").write_text(
+            "schemaVersion: '1.0'\nuid: 01M7SYNC02-PC12\ntype: product_component\nname: Drop\ncatalogStatus: stub\n",
+            encoding="utf-8",
+        )
+        origin = self.root / "product-origin.git"
+        subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin)], check=True, cwd=self.root)
+        subprocess.run(["git", "init", "-q", "-b", "main"], check=True, cwd=central)
+        for key, value in (("user.name", "t"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")):
+            subprocess.run(["git", "config", key, value], check=True, cwd=central)
+        subprocess.run(["git", "add", "-A"], check=True, cwd=central)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], check=True, cwd=central)
+        subprocess.run(["git", "remote", "add", "origin", str(origin)], check=True, cwd=central)
+        subprocess.run(["git", "push", "-q", "origin", "main"], check=True, cwd=central)
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "gh").write_text(
+            "#!/usr/bin/env bash\n"
+            'case "$1 $2" in\n'
+            '  "pr list")\n'
+            '    if git rev-parse --verify --quiet refs/remotes/origin/draft-sync/example-org__absence-service >/dev/null; then\n'
+            '      echo "[{\\"number\\":5,\\"url\\":\\"https://github.com/example/drafting-table/pull/5\\"}]"\n'
+            '    else\n'
+            '      echo "[]"\n'
+            '    fi ;;\n'
+            '  "pr create") echo "https://github.com/example-org/drafting-table/pull/5" ;;\n'
+            '  "pr view") git rev-parse HEAD ;;\n'
+            "esac\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "gh").chmod(0o755)
+        previous_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{bin_dir}:{Path(sys.executable).parent}:{previous_path}"
+        self.addCleanup(lambda: os.environ.__setitem__("PATH", previous_path))
+        first = identity.receive(central, sdp_sync.pack(product, "example-org/absence-service", COMMIT, "refs/heads/main", correlation_id="run-1"))
+        self.assertEqual(first.status, "accepted", first.message)
+        self.assertEqual(sdp_sync.publish(first.as_json(), "main", sdp_sync.subprocess_runner(central), workspace=central)["status"], "published")
+        subprocess.run(["git", "checkout", "-q", "main"], check=True, cwd=central)
+        subprocess.run(["git", "reset", "--hard", "HEAD"], check=True, cwd=central)
+        (catalog / "drop.yaml").unlink()
+        second = identity.receive(central, sdp_sync.pack(product, "example-org/absence-service", COMMIT, "refs/heads/main", correlation_id="run-2"))
+        self.assertEqual(second.status, "accepted", second.message)
+        self.assertEqual(sdp_sync.publish(second.as_json(), "main", sdp_sync.subprocess_runner(central), workspace=central)["status"], "published")
+        shown = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", "origin/draft-sync/example-org__absence-service"],
+            check=True, cwd=central, capture_output=True, text=True,
+        ).stdout
+        self.assertIn("catalog/keep.yaml", shown)
+        self.assertNotIn("catalog/drop.yaml", shown)
+
+    def test_open_sync_branch_blocks_a_duplicate_module_uid(self) -> None:
+        origin = self.root / "origin.git"
+        subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin)], check=True, cwd=self.root)
+        subprocess.run(["git", "init", "-q", "-b", "main"], check=True, cwd=self.table)
+        for key, value in (("user.name", "t"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")):
+            subprocess.run(["git", "config", key, value], check=True, cwd=self.table)
+        subprocess.run(["git", "add", "-A"], check=True, cwd=self.table)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], check=True, cwd=self.table)
+        subprocess.run(["git", "remote", "add", "origin", str(origin)], check=True, cwd=self.table)
+        subprocess.run(["git", "push", "-q", "origin", "main"], check=True, cwd=self.table)
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "gh").write_text(
+            "#!/usr/bin/env bash\n"
+            'case "$1 $2" in\n'
+            '  "pr list")\n'
+            '    if git rev-parse --verify --quiet refs/remotes/origin/draft-sync/example__infra-modules >/dev/null; then\n'
+            '      echo "[{\\"number\\":5,\\"url\\":\\"https://github.com/example/drafting-table/pull/5\\"}]"\n'
+            '    else\n'
+            '      echo "[]"\n'
+            '    fi ;;\n'
+            '  "pr create") echo "https://github.com/example/drafting-table/pull/5" ;;\n'
+            '  "pr view") git rev-parse HEAD ;;\n'
+            "esac\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "gh").chmod(0o755)
+        previous_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{bin_dir}:{Path(sys.executable).parent}:{previous_path}"
+        self.addCleanup(lambda: os.environ.__setitem__("PATH", previous_path))
+        first = self.receive(self.pack_module("modules/postgres/.draft"))
+        self.assertEqual(first.status, "accepted", first.message)
+        self.assertEqual(sdp_sync.publish(first.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"], "published")
+        subprocess.run(["git", "checkout", "-q", "main"], check=True, cwd=self.table)
+        subprocess.run(["git", "reset", "--hard", "HEAD"], check=True, cwd=self.table)
+        duplicate = yaml.safe_load((self.repo / "modules/load-balancer/.draft/definition.yaml").read_text(encoding="utf-8"))
+        duplicate["uid"] = POSTGRES_UID
+        self.write_module("modules/load-balancer/.draft/definition.yaml", duplicate)
+        refused = self.receive(self.pack_module("modules/load-balancer/.draft"))
+        self.assertEqual(refused.status, "rejected", refused.message)
+        self.assertIn(POSTGRES_UID, refused.message)
+        self.assertIn("Example database module", refused.message)
+
+    def test_payload_of_exactly_65000_bytes_is_accepted(self) -> None:
+        payload = identity.sign(self.pack_module("modules/postgres/.draft"), repository_id=REPO_ID, repository_owner_id=OWNER_ID)
+        encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        pad = 65_000 - len(encoded)
+        self.assertGreater(pad, 0)
+        definition = dict(self.definition)
+        definition["description"] = "x" * pad
+        self.write_module("modules/postgres/.draft/definition.yaml", definition)
+        payload = identity.sign(self.pack_module("modules/postgres/.draft"), repository_id=REPO_ID, repository_owner_id=OWNER_ID)
+        size = len(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+        # The description is inside the files value, so JSON escaping can move the size by a few bytes.
+        while size > 65_000:
+            definition["description"] = definition["description"][:-1]
+            self.write_module("modules/postgres/.draft/definition.yaml", definition)
+            payload = identity.sign(self.pack_module("modules/postgres/.draft"), repository_id=REPO_ID, repository_owner_id=OWNER_ID)
+            size = len(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+        while size < 65_000:
+            definition["description"] += "x"
+            self.write_module("modules/postgres/.draft/definition.yaml", definition)
+            payload = identity.sign(self.pack_module("modules/postgres/.draft"), repository_id=REPO_ID, repository_owner_id=OWNER_ID)
+            size = len(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+        self.assertEqual(size, 65_000)
+        accepted = sdp_sync.receive(self.table, payload, central_repository=identity.CENTRAL, keys=identity.JWKS)
+        self.assertEqual(accepted.status, "accepted", accepted.message)
+
 
     def test_existing_product_sync_tests_still_describe_root_sync(self) -> None:
         packed = sdp_sync.pack(

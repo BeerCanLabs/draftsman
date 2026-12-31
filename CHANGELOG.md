@@ -59,7 +59,7 @@
 <<<<<<< HEAD
 =======
 - A product upsert or delete replaces or removes only that product's `sdp.yaml` and `catalog/` files. Module cache folders in the same repository stay.
-- Publish keeps cache files already on the open `draft-sync/<owner>__<name>` branch, so a later module sync from the same repository does not drop an earlier module that is not merged yet.
+- Receive loads the cache from an open `draft-sync/<owner>__<name>` pull request before applying a payload, so a later module sync keeps an earlier unmerged module, a module delete stays deleted, and a dropped product catalog file stays dropped. A closed leftover sync branch is not loaded.
 - The sender sends each planned payload and waits for its result before sending the next. An oversized module fails that module only.
 - A root product payload for a repository that has only module registrations is refused with `no product registration for <owner>/<name>`.
 >>>>>>> 9c9fa6b (Keep unmerged module caches when a later module sync publishes)
