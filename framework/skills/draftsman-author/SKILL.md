@@ -43,6 +43,10 @@ A stub owned by an external system needs a company-internal caller. A pattern ca
 
 The caller is always the relationship's `source`. Omit `flow` (`outbound` is the default). Never write `flow: inbound`, `flow: bidirectional` or free-text `externalTarget` in a new or edited relationship: they are deprecated (still accepted on existing content). Make the caller the source instead of `inbound`, use `direction: synchronous` for request/response instead of `bidirectional`, and target the external party's `system` object instead of `externalTarget` (Deprecated Relationship Fields in `.draft/framework/docs/draftsman.md`). To move existing relationships, use `/draft migrate` (`draft-actions/migrate.md`).
 
+## Module service definitions
+
+A Draft Admin writes each module registration in the drafting table. `kind` is `service_definition` or `reference_architecture`, and `sdpManifest.path` is that module's `.draft` folder. Several modules in one repository register separately. The module keeps `definition.yaml` (or `reference-architecture.yaml`) in its own `.draft` folder, with `serviceRole: definition` written on a service definition. The owning repository sets `lifecycleStatus`, including `preferred` (in invest). Before changing a synced definition, run `draft impact` on its uid. Do not invent a central copy of a definition the module already owns. Handover of a centrally written definition is a later change; leave `handover` off unless a Draft Admin is recording that later contract.
+
 ## Onboarding a product
 
 Follow `draftsman-core` `references/onboarding.md`. In short: register every repository of the product in one drafting table pull request with `framework/tools/discover_product.py` (one pinned registration per repository, shared `name`, `status: pending`); in each repository, scaffold `.draft/sdp.yaml` from the scan; and copy `.draft/framework/templates/github/product-repo-draft-ci.yml.tmpl` from the drafting table to `.github/workflows/draft.yml`. Nothing writes that workflow for you; say so if you cannot copy it.

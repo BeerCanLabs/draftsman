@@ -35,6 +35,10 @@ from typing import Any
 
 import yaml
 
+TOOLS_ROOT = Path(__file__).resolve().parent
+if str(TOOLS_ROOT) not in sys.path:
+    sys.path.insert(0, str(TOOLS_ROOT))
+
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = FRAMEWORK_ROOT.parent
 WORKSPACE_ROOT = REPO_ROOT.parent if REPO_ROOT.name == ".draft" else REPO_ROOT
@@ -101,7 +105,12 @@ def load_catalog(workspace_root: Path) -> dict[str, dict[str, Any]]:
     catalog: dict[str, dict[str, Any]] = {}
     seen: set[Path] = set()
     for root in workspace_yaml_roots(workspace_root):
-        for path in discover_yaml_files(root):
+        files = discover_yaml_files(root)
+        cache = workspace_root / ".draft" / "external_sdps"
+        if cache.exists() and root.resolve() == cache.resolve():
+            import module_sync
+            files = module_sync.filter_loaded_cache_files(files, workspace_root)
+        for path in files:
             resolved = path.resolve()
             if resolved in seen:
                 continue

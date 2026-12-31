@@ -23,6 +23,7 @@ from exposure import EDGE_SLOTS as EXPOSURE_EDGE_SLOTS
 import registration_policy
 import deployment_pattern
 import product_hosted_on
+import module_sync
 try:
     from domain_layout import (
         DOMAIN_LABEL_KEYS,
@@ -193,7 +194,7 @@ def discover_workspace_yaml_files(workspace_root: Path) -> list[Path]:
                 continue
             seen.add(resolved)
             files.append(path)
-    return sorted(files)
+    return sorted(module_sync.filter_loaded_cache_files(files, workspace_root))
 
 
 def display_path(path: Path) -> str:
@@ -4062,6 +4063,142 @@ def validate_product_registration(
         mode = sdp_manifest.get("mode")
         if mode and mode not in {"git", "local_path", "inline"}:
             failures.append(f"{path}: sdpManifest.mode must be one of git, local_path, or inline")
+    validate_module_registration_fields(obj, path, failures)
+
+
+def validate_module_registration_fields(obj: dict[str, Any], path: Path, failures: list[str]) -> None:
+    """Kind, module path, and handover shape on one registration."""
+    kind = module_sync.registration_kind(obj)
+    if obj.get("kind") not in (None, "") and kind not in module_sync.KINDS:
+        failures.append(f"{path}: kind must be one of {', '.join(module_sync.KINDS)}")
+        return
+    handover = obj.get("handover")
+    if handover is not None and not module_sync.is_module_kind(kind):
+        failures.append(f"{path}: handover is allowed only on kind service_definition or reference_architecture")
+    if handover is not None:
+        uids = module_sync.handover_uids(obj)
+        if uids is None or len(uids) != 1 or not uids[0]:
+            failures.append(f"{path}: {module_sync.EMPTY_HANDOVER_MESSAGE}")
+    if not module_sync.is_module_kind(kind):
+        return
+    manifest = obj.get("sdpManifest")
+    module_path = manifest.get("path") if isinstance(manifest, dict) else None
+    if not isinstance(manifest, dict) or module_path in (None, ""):
+        failures.append(f"{path}: {module_sync.MISSING_PATH_MESSAGE.format(kind=kind)}")
+        return
+    if isinstance(manifest, dict) and manifest.get("mode") not in (None, "", "git"):
+        failures.append(f"{path}: kind {kind} requires sdpManifest.mode git")
+    problem = module_sync.path_problem(module_path)
+    if problem:
+        failures.append(f"{path}: {problem}")
+
+
+def validate_module_registration_workspace(
+    objects: dict[Path, dict[str, Any]],
+    workspace_root: Path,
+    failures: list[str],
+    warnings: list[str],
+) -> None:
+    """Uniqueness, cache-folder collisions, uid ownership and orphaned module caches."""
+    registrations: list[tuple[Path, dict[str, Any]]] = []
+    for path, obj in objects.items():
+        if isinstance(obj, dict) and obj.get("type") == "product_registration":
+            registrations.append((_source_path(path), obj))
+
+    by_repo_path: dict[tuple[str, str], list[tuple[Path, dict[str, Any]]]] = {}
+    product_by_repo: dict[str, list[tuple[Path, dict[str, Any]]]] = {}
+    cache_names: dict[tuple[str, str], list[tuple[Path, dict[str, Any]]]] = {}
+    for path, obj in registrations:
+        repository = module_sync.registration_repository(obj)
+        if not repository:
+            continue
+        kind = module_sync.registration_kind(obj)
+        module_path = module_sync.manifest_path(obj) or (".draft/sdp.yaml" if kind == module_sync.KIND_PRODUCT else "")
+        if module_path:
+            by_repo_path.setdefault((repository, module_path), []).append((path, obj))
+        if kind == module_sync.KIND_PRODUCT:
+            product_by_repo.setdefault(repository, []).append((path, obj))
+        if module_sync.is_module_kind(kind) and module_sync.manifest_path(obj) and not module_sync.path_problem(module_sync.manifest_path(obj)):
+            folder = module_sync.cache_folder_name(module_sync.manifest_path(obj) or "")
+            cache_names.setdefault((repository, folder), []).append((path, obj))
+
+    for (repository, module_path), group in by_repo_path.items():
+        if len(group) < 2:
+            continue
+        uids = ", ".join(sorted(str(item[1].get("uid")) for item in group))
+        for path, _obj in group:
+            failures.append(
+                f"{path}: registrations {uids} share repository {repository} and sdpManifest.path {module_path}"
+            )
+    for repository, group in product_by_repo.items():
+        if len(group) < 2:
+            continue
+        uids = ", ".join(sorted(str(item[1].get("uid")) for item in group))
+        for path, _obj in group:
+            failures.append(f"{path}: two product registrations name repository {repository} ({uids})")
+    for (repository, folder), group in cache_names.items():
+        paths = {module_sync.manifest_path(item[1]) for item in group}
+        if len(group) < 2 or len(paths) < 2:
+            continue
+        named = ", ".join(sorted(str(item[1].get("uid")) for item in group))
+        for path, _obj in group:
+            failures.append(
+                f"{path}: registrations {named} in {repository} give the same cache folder name {folder}"
+            )
+
+    owners = module_cache_uid_owners(workspace_root)
+    for path, obj in objects.items():
+        if not isinstance(obj, dict) or not obj.get("uid"):
+            continue
+        source = _source_path(path)
+        try:
+            source.resolve().relative_to((workspace_root / "catalog").resolve())
+        except ValueError:
+            continue
+        uid = str(obj["uid"])
+        owner = owners.get(uid)
+        if owner:
+            failures.append(f"{source}: uid {uid} is owned by registration \"{owner}\"")
+
+    claimed = module_sync.claimed_module_folders(workspace_root)
+    for folder in module_sync.orphaned_module_cache_dirs(workspace_root):
+        warnings.append(f"WARNING orphaned module cache {folder.relative_to(workspace_root).as_posix()} has no registration")
+
+    for (slug, folder_name), registration in claimed.items():
+        kind = module_sync.registration_kind(registration)
+        cache_dir = workspace_root / module_sync.CACHE_ROOT / slug / folder_name
+        if not cache_dir.is_dir():
+            continue
+        expected = module_sync.module_manifest_name(kind)
+        other = (
+            module_sync.REFERENCE_ARCHITECTURE_FILE
+            if expected == module_sync.DEFINITION_FILE
+            else module_sync.DEFINITION_FILE
+        )
+        cached_other = cache_dir / other
+        cached_expected = cache_dir / expected
+        if cached_other.is_file() and not cached_expected.is_file():
+            warnings.append(
+                f"{cached_other.relative_to(workspace_root).as_posix()}: does not match kind {kind} of registration \"{registration.get('name')}\""
+            )
+
+
+def module_cache_uid_owners(workspace_root: Path) -> dict[str, str]:
+    """UID -> module registration name for uids currently held in a loaded module cache."""
+    owners: dict[str, str] = {}
+    claimed = module_sync.claimed_module_folders(workspace_root)
+    for (slug, folder_name), registration in claimed.items():
+        cache_dir = workspace_root / module_sync.CACHE_ROOT / slug / folder_name
+        if not cache_dir.is_dir():
+            continue
+        for path in sorted(cache_dir.glob("*.y*ml")):
+            try:
+                data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, yaml.YAMLError):
+                continue
+            if isinstance(data, dict) and data.get("uid"):
+                owners[str(data["uid"])] = str(registration.get("name") or registration.get("uid"))
+    return owners
 
 
 def validate_software_deployment_pattern(
@@ -6147,6 +6284,8 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif obj.get("type") == "product_registration":
             validate_product_registration(obj, path, business_taxonomy, failures, warnings, registration_rules)
+
+    validate_module_registration_workspace(objects, workspace_root, failures, warnings)
 
     validate_technology_identity(
         objects,

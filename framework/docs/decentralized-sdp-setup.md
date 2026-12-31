@@ -18,7 +18,7 @@ timestamp: 2026-11-25T00:00:00-07:00
 DRAFT 1.0 establishes a clean line of demarcation across three content groups:
 
 1. **Product Content (Product Engineering)**: Housed inside individual product repositories (`.draft/sdp.yaml` and `.draft/catalog/`) and registered centrally via `ProductRegistration` objects in `drafting-table`.
-2. **Service Definitions & Infrastructure (Internal Providers)**: Housed centrally in `drafting-table` (`catalog/shared-services/`). Internal platform teams document service definitions (hosts, runtimes, data stores, networks) and technology components here for product teams to consume. The folder name `shared-services` is an alias for the service definitions category.
+2. **Service Definitions & Infrastructure (Internal Providers)**: Housed centrally in `drafting-table` (`catalog/shared-services/`), or synced from the module that owns the definition. Internal platform teams document service definitions (hosts, runtimes, data stores, networks) and technology components for product teams to consume. The folder name `shared-services` is an alias for the service definitions category. A module registration syncs one definition from that module's own `.draft` folder.
 3. **External Provider Hooks (Third-Party SaaS/PaaS)**: Governed under `.draft/providers/` and SaaS/PaaS delivery models.
 
 The product repository is the source of truth for its own content. The central workspace keeps a cached copy, checks it, and publishes it through a pull request. `drafting-table` never holds credentials for product repositories.
@@ -29,11 +29,11 @@ Who can set up the drafting table, and how to check it before changing anything:
 
 All of the logic lives in one tested tool, `framework/tools/sdp_sync.py`. The two workflow templates only call it.
 
-1. A push to the product repository's default branch that changes `.draft/sdp.yaml` or `.draft/catalog/**` starts **Sync SDP to Central DRAFT Workspace** (`templates/github/product-repo-sync.yml.tmpl`).
-2. `sdp_sync.py pack` collects `.draft/sdp.yaml` and every YAML file under `.draft/catalog/`, checks them, and attaches a GitHub Actions OIDC token addressed to the central workspace.
+1. A push to the product repository's default branch that changes `.draft/sdp.yaml`, `.draft/catalog/**`, or a registered module manifest (`<module>/.draft/definition.yaml` or `<path>/.draft/reference-architecture.yaml`) starts **Sync SDP to Central DRAFT Workspace** (`templates/github/product-repo-sync.yml.tmpl`).
+2. `sdp_sync.py pack` collects `.draft/sdp.yaml` and every YAML file under `.draft/catalog/` for the root product, or only that module's manifest when the payload is a module sync, checks them, and attaches a GitHub Actions OIDC token addressed to the central workspace.
 3. The workflow sends the payload to the central repository as a `repository_dispatch` event (`sdp_updated`), using a short-lived GitHub App token.
-4. In `drafting-table`, **DRAFT Decentralized SDP Receiver** (`templates/github/drafting-table-receiver.yml.tmpl`) runs `sdp_sync.py receive`, which verifies the token and the payload and stores the files in the product's cache folder.
-5. The receiver runs `validate.py`, regenerates the indexes, and `sdp_sync.py publish` opens or updates the product's pull request. By default that uses `GITHUB_TOKEN`. When the central repository has set the receiver App secrets, the checkout, the force-push, and `GH_TOKEN` use that App instead, and **DRAFT Sync Pull Request Merge** squash-merges a confined pull request after the central validation workflow succeeds ([Fully automatic merge](#fully-automatic-merge)).
+4. In `drafting-table`, **DRAFT Decentralized SDP Receiver** (`templates/github/drafting-table-receiver.yml.tmpl`) records the validation baseline on the default branch with the open sync pull request cache overlaid, then runs `sdp_sync.py receive`. Receive replaces that repository's cache folder with the open pull request's cache when one exists, verifies the token and the payload, and stores the files in the product's cache folder.
+5. The receiver records validation failures on the default branch with the open sync pull request cache overlaid, runs `sdp_sync.py receive`, and `sdp_sync.py gate` compares the failures after receive with that baseline. Publish proceeds when this payload adds no new failures. A delete may add dangling references to the released uid; those stay for the sync pull request to report. Failures that were already present do not block. The receiver then regenerates the indexes, and `sdp_sync.py publish` opens or updates the product's pull request, committing only that repository's cache folder and the regenerated indexes. By default that uses `GITHUB_TOKEN`. When the central repository has set the receiver App secrets, the checkout, the force-push, and `GH_TOKEN` use that App instead, and **DRAFT Sync Pull Request Merge** squash-merges a confined pull request after the central validation workflow succeeds ([Fully automatic merge](#fully-automatic-merge)).
 6. `sdp_sync.py report` records the outcome. Back in the product repository, `sdp_sync.py await-result` waits for that outcome and fails the product's run with the receiver's message if the sync was rejected or did not validate.
 
 No step puts a payload value into shell text: values reach scripts only through environment variables and files, and template tests enforce it.
@@ -84,7 +84,7 @@ sdpManifest:
   path: .draft/sdp.yaml
 ```
 
-* `repository.url` decides which repository may sync this product. Any common GitHub form works (`https://…`, `.git`, `git@github.com:…`); names compare case-insensitively. Exactly one registration may name a repository.
+* `repository.url` decides which repository may sync. Any common GitHub form works (`https://…`, `.git`, `git@github.com:…`); names compare case-insensitively. A repository has at most one product registration (`kind` absent or `product`). Several module registrations may name the same repository when their `sdpManifest.path` values differ.
 * `repository.defaultBranch` is **required**: only pushes to that branch can sync.
 * `status` is `pending`, `active` or `suspended`. Only an `active` registration syncs: `receive` refuses a `pending` one (registered, not yet approved) and a `suspended` one, and tells the product run why. The Draftsman skill writes `status: pending` for a new registration; the Draft Admin who approves it sets `active`, in the same pull request or right after. A registration without `status` is treated as `active` and warns that the missing field is deprecated. Set `status` per file, so one repository of a product can be suspended without touching its siblings.
 * `repository.id` is GitHub's permanent numeric repository id (the OIDC `repository_id` claim). It is **required** for a GitHub registration: validation fails without it (#518). `receive` rejects a token whose `repository_id` is missing or different, so a repository that was deleted and recreated with the same name cannot sync as this product. A renamed repository still syncs: update `repository.url` to the new name and leave `repository.id` as it was. A registration that was merged before this rule and still omits it keeps matching by name in `receive`, with a warning, but the drafting table's validation fails until it is pinned. Write a positive integer or a decimal digit string with no leading zeros. Look it up with `gh api repos/OWNER/NAME --jq .id`. The receiver never writes this field. Copying the id out of a sync warning would trust whoever sent that sync, so look the id up for the repository you mean to register.
@@ -183,6 +183,20 @@ yamlBranchPrefix: draft-yaml/
 
 **OIDC audience.** The sender asks for a token with audience `draft-sdp-sync:<central owner>/<central name>` (lowercase), and the receiver accepts only that audience, so a token minted for one central workspace cannot be used against another. The receiver verifies the token's RS256 signature against GitHub's published keys (`https://token.actions.githubusercontent.com/.well-known/jwks`) using the Python standard library, and checks the issuer, the audience, the expiry (60 seconds of clock skew allowed), that the token's `repository` is the payload's registered repository, that its `ref` is `refs/heads/<defaultBranch>`, and that its `ref` and `sha` match the payload's. When the registration sets `repository.id` or `repository.ownerId`, the token's `repository_id` or `repository_owner_id` must be that same number (an integer or a decimal digit string). The receiver run needs outbound HTTPS to `token.actions.githubusercontent.com` (GitHub-hosted runners have it).
 
+## Module registrations
+
+A Draft Admin writes a module registration by hand, the same way product registrations are written today. `kind` is `service_definition` or `reference_architecture`. `sdpManifest.path` is the module's own `.draft` folder, for example `modules/example-store/.draft`. The registration is identified by repository plus that path. Each registration has its own owner, status, 65,000-byte payload allowance and cache folder.
+
+A service-definition module syncs only `<path>/definition.yaml`. That file holds exactly one `runtime_service`, `data_store_service`, `network_service` or `host` with `serviceRole: definition` written explicitly. A reference-architecture module syncs only `<path>/reference-architecture.yaml`. Other files in the module `.draft` folder are not synced. The owning repository sets `lifecycleStatus`, including `preferred` (in invest). Sync stores the file as written and never changes that status.
+
+The cache folder is `.draft/external_sdps/<owner>__<name>/<module folder with '/' replaced by '__'>/`. A payload without `modulePath` is the root product sync. `modulePath` that is null or empty is refused. A module path with no matching registration is refused. New modules are not discovered or registered automatically.
+
+The sender workflow checks out the drafting table, plans which active registrations to send, and packs each one. It sends those payloads one after another and waits for each result before sending the next. An oversized module is refused for that module only; the other modules still pack and sync, and the run then fails naming that module. A push sends a module when its manifest changed or was deleted. `workflow_dispatch` sends every active registration whose manifest exists. The 15-minute schedule sends every active registration whose manifest exists and is not yet cached or differs from its cached copy, and never sends delete. If the workflow cannot read the drafting table registrations, it still sends the root product payload when the product workflow would send it, sends no module payload, and then fails with `cannot read the drafting table registrations for <owner>/<name>`.
+
+An explicit module delete removes only that module's cache folder. Without a handover, that delete releases the uid. The receiver still opens or updates the sync pull request when consumers still reference that uid. `validate.py` on that pull request reports the dangling references, and a person resolves them before merge. A refused module payload leaves the previously cached copy in place. A module cache folder that no registration matches is orphaned: it is not loaded, and `team_ci.py orphans` warns without deleting it.
+
+Handover of a centrally written definition to its module is a later change. The registration may already carry `handover.uids` as the shape that change will use.
+
 ## Payload Format
 
 The `client_payload` of the `sdp_updated` event is a `draft-sdp-sync/1` object:
@@ -194,8 +208,9 @@ The `client_payload` of the `sdp_updated` event is a `draft-sdp-sync/1` object:
 | `commit` | The commit SHA that was synced |
 | `ref` | The branch ref, `refs/heads/<defaultBranch>` |
 | `action` | `upsert`, or `delete` when `.draft/sdp.yaml` no longer exists |
-| `correlationId` | `<run id>-<run attempt>` of the product run; ties the central outcome back to it |
-| `files` | Map of repository path to file text: `.draft/sdp.yaml` and `.draft/catalog/**/*.yaml` |
+| `correlationId` | `<run id>-<run attempt>` of the product run; a module payload uses `<run id>-<run attempt>-<module cache folder>`, for example `1234567890-1-modules__example-store` |
+| `files` | Map of repository path to file text: `.draft/sdp.yaml` and `.draft/catalog/**/*.yaml`, or the one module manifest |
+| `modulePath` | Optional. The registered module `.draft` folder. Absent means a root product sync |
 | `oidcToken` | The GitHub Actions OIDC token |
 
 GitHub limits `client_payload` to 10 top-level properties and 64 KB. `pack` refuses a payload over 65,000 bytes; shorten descriptions and notes, or split the product into several registrations.
@@ -208,11 +223,11 @@ GitHub limits `client_payload` to 10 top-level properties and 64 KB. `pack` refu
 
 1. **Payload shape:** format, repository name, commit SHA, ref, action, correlation id, files, and the token's presence. A payload in the old `sdp_content` shape is refused with a request to update the template.
 2. **Sender identity:** the OIDC checks above. After the token verifies for the registered repository name, a pinned `repository.id` or `repository.ownerId` must match. A mismatch is reported back to the product run. Omitting `repository.id` keeps the name match and adds a warning.
-3. **Registration:** exactly one `product_registration` under the central `catalog/` names the repository.
-4. **Paths:** only `.draft/sdp.yaml` and YAML under `.draft/catalog/`, stored only inside the product's cache folder.
-5. **Types:** only `software_deployment_pattern`, `product_component`, `data_component`, `listener`, `relationship` and `decision_record`. Systems, service definitions, hosts, registrations, requirement groups and other central content are never accepted from a product.
-6. **Ownership:** every object has a UID that is unique in the sync and is not owned by the central catalog or another product. A relationship's `source`, a listener's `owner.ref` and a decision record's `linkedObject` must be objects in the same sync: a product only speaks for its own objects.
-7. **References:** every UID an object mentions must be in the same sync or already resolve in the central workspace (framework and provider configurations, `catalog/`, community content, or another product's cache). The product's own previous snapshot does not count, so a reference to something the product stopped syncing is caught. The error lists each file and its missing UIDs.
+3. **Registration:** a payload without `modulePath` matches the repository's product registration. A payload with `modulePath` matches the module registration with that repository and `sdpManifest.path`. Before matching, receive loads the cache from an open `draft-sync/<owner>__<name>` pull request, so ownership and deletes see files that are published and not merged yet. A closed leftover sync branch is not loaded.
+4. **Paths:** a product payload may send only `.draft/sdp.yaml` and YAML under `.draft/catalog/`. A module payload sends exactly one file, keyed by the manifest's full repository path.
+5. **Types:** a product payload may send only `software_deployment_pattern`, `product_component`, `data_component`, `listener`, `relationship` and `decision_record`. A service-definition module sends one `runtime_service`, `data_store_service`, `network_service` or `host` with `serviceRole: definition`. A reference-architecture module sends one `reference_architecture`.
+6. **Ownership:** every object has a UID that is unique in the sync and is not owned by the central catalog, another product, or another module cache, including a cache that is only on the open sync pull request. A relationship's `source`, a listener's `owner.ref` and a decision record's `linkedObject` must be objects in the same product sync.
+7. **References:** every UID an object mentions must be in the same sync or already resolve in the central workspace (framework and provider configurations, `catalog/`, community content, or another product's or module's cache). The registration's own previous snapshot does not count, so a reference to something it stopped syncing is caught. The error lists each file and its missing UIDs.
 
 ## Cache Layout
 
@@ -222,13 +237,16 @@ Accepted files are stored under `.draft/external_sdps/<owner>__<name>/` (lowerca
 .draft/external_sdps/company__absence-service/
   sdp.yaml                    # from .draft/sdp.yaml
   catalog/...                 # from .draft/catalog/..., same relative paths
+.draft/external_sdps/example__infra-modules/
+  modules__example-store/
+    definition.yaml           # from modules/example-store/.draft/definition.yaml
 ```
 
-Each sync replaces the folder as a snapshot, so a file removed from the product repository disappears from the cache. Every tool that reads the workspace loads these folders with the rest of it: `validate.py`, `generate_browser.py`, `generate_indexes.py`, `generate_c4.py`, `generate_backstage.py` and `repair_uids.py`. `repair_uids.py` treats the cache as read-only: synced UIDs count as used, so a new UID never collides with a product's, but it never rewrites a cached file. Fix a product's UIDs in the product repository and sync again.
+Each product sync replaces that product's `sdp.yaml` and `catalog/` as a snapshot, so a file removed from the product repository disappears from the cache. A module sync replaces only that module's cache folder. Every tool that reads the workspace loads these folders with the rest of it: `validate.py`, `generate_browser.py`, `generate_indexes.py`, `generate_c4.py`, `generate_backstage.py` and `repair_uids.py`. `repair_uids.py` treats the cache as read-only: synced UIDs count as used, so a new UID never collides with a product's, but it never rewrites a cached file. Fix a product's UIDs in the product repository and sync again.
 
 ## Pull Requests and Required Checks
 
-Nothing is pushed to the central default branch. `sdp_sync.py publish` commits the receiver's changes to a branch named `draft-sync/<owner>__<name>`, built fresh on top of the default branch for every sync and force-updated (the branch belongs to the receiver), and opens one pull request per product. Later syncs update the same pull request. The central catalog changes when someone merges it.
+Nothing is pushed to the central default branch. `sdp_sync.py publish` commits the receiver's changes to a branch named `draft-sync/<owner>__<name>` and opens one pull request per repository. Each receiver run checks out the default branch. If that repository already has an open sync pull request, receive first replaces that repository's cache folder with the open pull request's cache, then applies this payload. A later module sync therefore keeps an earlier module that is still waiting to merge, and a delete or a dropped product catalog file stays removed. A closed leftover sync branch is not loaded. The commit is built on the default branch and the branch is force-updated (the branch belongs to the receiver). When a delete makes the working tree match the default branch again, publish force-pushes the default branch onto the open sync branch so the deleted files are gone. GitHub may close that pull request when its head matches the base. The next receive then finds no open sync pull request and starts from `main`, which already matches the emptied cache. Later syncs update the same pull request when it is still open. The central catalog changes when someone merges it.
 
 With `DRAFT_SYNC_AUTO_MERGE=true` and no receiver App token, `publish` requests squash auto-merge **only** when every changed file is inside that product's cache folder (or its old flat file), apart from the two regenerated index files (`docs/assets/draft-indexes.json` and `.draft/AI_INDEX.md`). That request does not finish while a required approving review is still open. GitHub auto-merge does not honor a ruleset bypass actor, so arming it does not replace an approval. If a later sync changes anything else, auto-merge is turned off on that pull request so a reviewer sees it. If auto-merge cannot be enabled (for example, the repository setting is off), the pull request stays open and the result says so. The receiver App path does not arm auto-merge; [**DRAFT Sync Pull Request Merge**](#fully-automatic-merge) merges the pull request itself.
 
@@ -236,7 +254,7 @@ Receiver runs are serialized (`concurrency: draft-sdp-sync`), so two syncs never
 
 **Required status checks wait for approval on these pull requests** when the receiver pushes and opens them with `GITHUB_TOKEN`. GitHub does create the `pull_request` `opened`, `synchronize`, and `reopened` workflow runs, and it holds them under **Approve workflows to run**. They do not go green unattended. That includes the synchronize run from a later force-push: `sdp_sync.py publish` force-pushes with the credentials `actions/checkout` saved, not with `GH_TOKEN`. An App token's events run without that approval prompt. To merge without a person, use a [receiver App](#fully-automatic-merge). With only `GITHUB_TOKEN`, choose one:
 
-* Don't require status checks on the central default branch, and rely on the receiver's own validation, which already ran on exactly this content before the pull request was opened (a required review still applies); or
+* Don't require status checks on the central default branch, and rely on the receiver's validation gate, which compares failures before and after this payload and publishes only when the payload adds none. A delete's new dangling references are reported on the sync pull request, and a required review still applies; or
 * Keep the checks required and have a person approve the workflow runs on each sync pull request, then approve and merge; auto-merge then completes only after that approval, and it is not a substitute for the approval.
 
 ## Fully Automatic Merge

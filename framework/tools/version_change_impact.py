@@ -108,8 +108,14 @@ def registrations_by_slug(catalog: dict[str, dict[str, Any]]) -> dict[str, dict[
         if obj.get("type") != "product_registration":
             continue
         owner, name = _registration_repository(obj)
-        if owner and name:
-            found[f"{owner}__{name}".lower()] = obj
+        if not owner or not name:
+            continue
+        slug = f"{owner}__{name}".lower()
+        kind = obj.get("kind")
+        # A product registration owns the repository slug used by synced products.
+        # Module registrations share the repository and must not replace it.
+        if slug not in found or kind in (None, "", "product"):
+            found[slug] = obj
     return found
 
 

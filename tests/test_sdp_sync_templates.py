@@ -66,11 +66,11 @@ class WiringTests(unittest.TestCase):
         self.assertEqual((tool["uses"], tool["with"]["repository"], tool["with"]["path"]),
                          ("actions/checkout@v4", "BeerCanLabs/draftsman", ".draft-sync-tool"))
         pack = step(SENDER, "Pack SDP Payload")
-        self.assertIn(".draft-sync-tool/framework/tools/sdp_sync.py pack", pack["run"])
+        self.assertIn(".draft-sync-tool/framework/tools/sdp_sync.py pack-plan", pack["run"])
         self.assertEqual(set(pack["env"]), {"REPOSITORY", "COMMIT", "REF", "CORRELATION_ID", "CENTRAL_REPOSITORY"})
         self.assertIn('--central-repository "$CENTRAL_REPOSITORY"', pack["run"])
         dispatch = step(SENDER, "Dispatch SDP Payload to Central Workspace")
-        self.assertIn('--slurpfile payload "$RUNNER_TEMP/sdp-payload.json"', dispatch["run"])
+        self.assertIn('--slurpfile payload "$payload"', dispatch["run"])
         self.assertIn("GH_TOKEN", dispatch["env"])
         self.assertIn("--fail-with-body", dispatch["run"])
 
@@ -82,7 +82,13 @@ class WiringTests(unittest.TestCase):
     def test_sender_runs_when_the_sdp_or_the_product_catalog_changes(self) -> None:
         sender = yaml.safe_load(SENDER.read_text(encoding="utf-8"))
         trigger = sender.get("on", sender.get(True))  # YAML 1.1 reads a bare `on:` key as True
-        self.assertEqual(trigger["push"]["paths"], [".draft/sdp.yaml", ".draft/catalog/**"])
+        self.assertEqual(trigger["push"]["paths"], [
+            ".draft/sdp.yaml", ".draft/catalog/**", "**/.draft/definition.yaml",
+            "**/.draft/reference-architecture.yaml", ".github/workflows/draft-sync.yml",
+            ".github/workflows/draft.yml",
+        ])
+        self.assertIn("workflow_dispatch", trigger)
+        self.assertEqual(trigger["schedule"], [{"cron": "*/15 * * * *"}])
 
     def test_sender_requests_an_oidc_token_for_the_receivers_audience(self) -> None:
         sender = yaml.safe_load(SENDER.read_text(encoding="utf-8"))
@@ -120,6 +126,7 @@ class WiringTests(unittest.TestCase):
         receive = step(RECEIVER, "Store Decentralized SDP Payload")
         self.assertIn('sdp_sync.py receive', receive["run"])
         self.assertIn('--payload "$GITHUB_EVENT_PATH"', receive["run"])
+        self.assertLess(names.index("Record Validation Baseline"), names.index("Store Decentralized SDP Payload"))
         self.assertLess(names.index("Store Decentralized SDP Payload"), names.index("Validate Workspace Architecture"))
 
 
@@ -323,6 +330,7 @@ class ScriptSimulationTests(unittest.TestCase):
 
     def test_sender_pack_script_treats_hostile_values_as_data(self) -> None:
         hostile = f'example-org/x"; touch {self.canary}; echo "'
+        (self.tmp / "sdp-plan.json").write_text('{"payloads":[{"kind":"product","action":"upsert"}]}\n', encoding="utf-8")
         out = bash(self.pack_script(), self.product, {**self.env, "REPOSITORY": hostile, "COMMIT": "0" * 40,
                                                        "REF": "refs/heads/main", "CORRELATION_ID": "1-1"})
         self.assertNotEqual(out.returncode, 0)
@@ -357,13 +365,14 @@ class ScriptSimulationTests(unittest.TestCase):
         sdp = self.product / ".draft" / "sdp.yaml"
         sdp.write_text(sdp.read_text(encoding="utf-8") + f"notes:\n  shell: \"$(touch {self.canary}) `touch {self.canary}` ' \\\" ;\"\n", encoding="utf-8")
         url = self.fake_token_endpoint(identity.claims_for("example-org/absence-service", "a" * 40))
+        (self.tmp / "sdp-plan.json").write_text('{"payloads":[{"kind":"product","action":"upsert"}]}\n', encoding="utf-8")
         packed = bash(self.pack_script(), self.product, {**self.env, "REPOSITORY": "example-org/absence-service", "COMMIT": "a" * 40,
                                                           "REF": "refs/heads/main", "CORRELATION_ID": "7-1",
                                                           "CENTRAL_REPOSITORY": "Example-Org/drafting-table",
                                                           "ACTIONS_ID_TOKEN_REQUEST_URL": url, "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "runner-bearer"})
         self.assertEqual(packed.returncode, 0, packed.stderr)
         # Build the dispatch body exactly as the sender's jq does, and hand it to the receiver as the event file.
-        jq = step(SENDER, "Dispatch SDP Payload to Central Workspace")["run"].split("|", 1)[0]
+        jq = 'jq -n --slurpfile payload "$RUNNER_TEMP/sdp-payloads/00.json" \'{event_type: "sdp_updated", client_payload: $payload[0]}\''
         body = bash(jq, self.product, self.env)
         self.assertEqual(body.returncode, 0, body.stderr)
         event = json.loads(body.stdout)
