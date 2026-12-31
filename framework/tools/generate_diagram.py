@@ -215,6 +215,8 @@ class DiagramModel:
     devices: dict[str, DiagramNode] = field(default_factory=dict)  # edge device box uid -> its node (deployment view)
     row_devices: dict[str, str] = field(default_factory=dict)  # placed device drawn only in a row -> that box
     pattern_lines_by_store: dict[str, list[str]] = field(default_factory=dict)
+    consumer_diagram: dict[str, dict[str, Any]] = field(default_factory=dict)
+    device_ref: dict[str, str] = field(default_factory=dict)
 
 
 # D2: object types that may appear one hop away from a placed object.
@@ -477,7 +479,8 @@ class Model:
         self._build_exposure()
         self._build_ports()
         self.pattern_lines_by_store: dict[str, list[str]] = {}
-        self._build_store_pattern_lines()
+        self.consumer_diagram: dict[str, dict[str, Any]] = {}
+        self._build_consumer_diagram()
         self.layout_uid = ""  # uid of the honoured diagram_layout; "" when none
         self.layout_positions: dict[str, dict[str, int]] = {"logical": {}, "deployment": {}}
         self._read_layout()
@@ -1170,68 +1173,21 @@ class Model:
             names = [self.devices[box].name for box in boxes]
             self.deployment_edges.append(replace(edge, far_tech=far, hops=list(boxes), hop_names=names))
 
-    def _build_store_pattern_lines(self) -> None:
-        """Hosted-on and pinned pattern lines drawn inside a definition's store container."""
+    def _build_consumer_diagram(self) -> None:
+        """Hosted-on links and pinned pattern lines for every consumed definition."""
         try:
             import product_hosted_on
         except ImportError:
             from framework.tools import product_hosted_on
-        for store_uid in list(self.store_container_uids):
-            definition = self.catalog.get(store_uid)
-            if not definition or not definition.get("deploymentPattern"):
+        uids = set(self.store_container_uids) | set(self.drawn_container_uids)
+        for chain_uid in getattr(self, "device_ref", {}).values():
+            uids.add(chain_uid)
+        for uid in uids:
+            content = product_hosted_on.consumer_diagram_content(self.sdp, self.catalog, uid)
+            if not content:
                 continue
-            pin = product_hosted_on.pin_for(self.sdp, store_uid)
-            consumed = product_hosted_on.consumption_links(self.sdp, self.catalog)
-            valid = product_hosted_on.pin_is_valid(self.sdp, definition, pin, set(consumed))
-            setup_id = ""
-            if valid and pin and str(pin.get("setup") or "").strip():
-                setup_id = str(pin.get("setup")).strip()
-            version = str((pin or {}).get("version") or "") or None
-            snapshot = product_hosted_on.version_snapshot(definition, version if valid else definition.get("definitionVersion"))
-            view = product_hosted_on.snapshot_object(definition, snapshot)
-            pattern = view.get("deploymentPattern") if isinstance(view.get("deploymentPattern"), dict) else {}
-            if setup_id and valid:
-                variant = None
-                for item in pattern.get("patternVariants") or []:
-                    if isinstance(item, dict) and str(item.get("setup") or "") == setup_id:
-                        variant = item
-                import deployment_pattern
-                pattern = deployment_pattern.apply_pattern_variant(pattern, variant, deployment_pattern._internal_index(view))
-            lines = [f"hosted on {definition.get('name') or store_uid}"]
-            host_kind = pattern.get("hostKind")
-            lines.append(f"Host kind: {str(host_kind).replace('_', ' ')}" if host_kind else "Host kind: not stated")
-            zones = {str(zone.get("id")): zone for zone in (pattern.get("networkZones") or []) if isinstance(zone, dict)}
-            members_by_zone: dict[str, list[str]] = {zone_id: [] for zone_id in zones}
-            unzoned: list[str] = []
-            import deployment_pattern
-            for group in pattern.get("serviceGroups") or []:
-                if not isinstance(group, dict):
-                    continue
-                labels = []
-                zone_for_group = ""
-                for member in group.get("members") or []:
-                    if not isinstance(member, dict):
-                        continue
-                    labels.append(deployment_pattern._member_label(member, view, self.catalog))
-                    zone_for_group = str(member.get("networkZone") or zone_for_group)
-                text = f"{group.get('name')}: {' | '.join(labels)}" if labels else str(group.get("name") or "")
-                if zone_for_group and zone_for_group in members_by_zone:
-                    members_by_zone[zone_for_group].append(text)
-                else:
-                    unzoned.append(text)
-            for zone_id, zone in zones.items():
-                title = str(zone.get("name") or zone_id)
-                if zone.get("tier"):
-                    title = f"{title} ({zone['tier']})"
-                lines.append(title)
-                lines.extend(members_by_zone.get(zone_id) or [])
-            if unzoned:
-                lines.append("No zone")
-                lines.extend(unzoned)
-            for item in pattern.get("externalInteractions") or []:
-                if isinstance(item, dict):
-                    lines.append(f"{item.get('purpose')} ({item.get('protocol')})")
-            self.pattern_lines_by_store[store_uid] = lines
+            self.consumer_diagram[uid] = content
+            self.pattern_lines_by_store[uid] = [content["line"], *content["patternLines"]]
 
     def _store_of(self, uid: str, substrate: str) -> str | None:
         """D45: the object a placed data component runs on; "" when runsOn is absent or unresolved; None for other objects.
@@ -1882,6 +1838,8 @@ def diagram_of(model: Model) -> DiagramModel:
         devices=dict(model.devices),
         row_devices=dict(model.row_devices),
         pattern_lines_by_store=dict(model.pattern_lines_by_store),
+        consumer_diagram=dict(model.consumer_diagram),
+        device_ref=dict(model.device_ref),
     )
 
 
@@ -3172,6 +3130,26 @@ def _node_svg(node: DiagramNode, x: int, y: int) -> str:
     )
 
 
+def _device_svg(node: DiagramNode, x: int, y: int, height: int, consumer: dict[str, Any]) -> str:
+    """An edge-device box, with the hosted-on link and the definition pattern when the product consumes it."""
+    base = _node_svg(node, x, y)
+    if height == LOGICAL_BOX_H and not consumer:
+        return base
+    base = base.replace(f'height="{LOGICAL_BOX_H}"', f'height="{height}"', 1)
+    extra = ""
+    line_y = y + LOGICAL_BOX_H + 2
+    hosted = str(consumer.get("line") or "")
+    href = str(consumer.get("href") or "")
+    if hosted:
+        text = f'<text class="gl hosted-on-line" x="{x + 8}" y="{line_y}">{xml_text(hosted)}</text>'
+        extra += f'<a class="hosted-on" href="{xml_text(href)}">{text}</a>' if href else text
+        line_y += DEPLOY_LINE_H
+    for pattern_line in consumer.get("patternLines") or []:
+        extra += f'<text class="gl pattern-line" x="{x + 8}" y="{line_y}">{xml_text(pattern_line)}</text>'
+        line_y += DEPLOY_LINE_H
+    return base[:-4] + extra + "</g>"
+
+
 def render_logical_svg(model: DiagramModel) -> str:
     """The logical application figure as a standalone SVG (D11 to D13).
 
@@ -3683,7 +3661,12 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                 # An omitted caption still holds one line. Dropping the gap phrase then
                 # does not move the boxes that sit under the group name.
                 c_lines = _wrap_to(g.caption, group_w) if g.caption else [""]
+                substrate_consumer = (getattr(model, "consumer_diagram", {}) or {}).get(g.uid) or {}
+                substrate_hosted = str(substrate_consumer.get("line") or "")
+                substrate_pattern = list(substrate_consumer.get("patternLines") or [])
                 g_head = 18 + DEPLOY_LINE_H * (len(n_lines) - 1) + 20 + DEPLOY_LINE_H * (len(c_lines) - 1) + 12
+                if substrate_hosted:
+                    g_head += DEPLOY_LINE_H
                 gx = tx + DEPLOY_PAD
                 first_time = bool(g.uid) and g.uid not in rects
                 if first_time:
@@ -3744,7 +3727,30 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                             node_svgs.append(f'<text class="cap" x="{cx_}" y="{cursor2 + 10}">{xml_text(text)}</text>')
                             col += len(chain.boxes)
                         cursor2 += DEPLOY_LINE_H if len(lane.chains) > 1 else 0
-                        cursor2, prev_row = lay_rows([device_row], lx + DEPLOY_PAD, cursor2, prev_row, lane_id)
+                        device_heights = []
+                        for box in device_row:
+                            definition_uid = (getattr(model, "device_ref", {}) or {}).get(box, "")
+                            consumer = (getattr(model, "consumer_diagram", {}) or {}).get(definition_uid) or {}
+                            extra = (1 if consumer.get("line") else 0) + len(consumer.get("patternLines") or [])
+                            device_heights.append(LOGICAL_BOX_H + DEPLOY_LINE_H * extra + (6 if extra else 0))
+                        row_h = max(device_heights) if device_heights else LOGICAL_BOX_H
+                        above = band_at(cursor2, rise(device_row))
+                        for uid in prev_row:
+                            if uid in pools and "bottom" not in pools[uid]:
+                                pools[uid]["bottom"] = above
+                        row_top = above.hi
+                        for col, uid in enumerate(device_row):
+                            bx = lx + DEPLOY_PAD + col * step_x
+                            if uid in by_uid and uid not in pos:
+                                pos[uid] = (bx, row_top)
+                                rects[uid] = (bx, row_top, LOGICAL_BOX_W, device_heights[col])
+                                pools[uid] = {"top": above}
+                                lane_of[uid] = (lane_id, col)
+                                definition_uid = (getattr(model, "device_ref", {}) or {}).get(uid, "")
+                                consumer = (getattr(model, "consumer_diagram", {}) or {}).get(definition_uid) or {}
+                                node_svgs.append(_device_svg(by_uid[uid], bx, row_top, device_heights[col], consumer))
+                        cursor2 = row_top + row_h
+                        prev_row = list(device_row)
                     cursor2, prev_row = lay_rows(rows, lx + DEPLOY_PAD, cursor2, prev_row, lane_id)
                     for store in _ordered_stores(lane.stores, model.deployment_positions):  # D45
                         above = band_at(cursor2, rise([store.uid]))
@@ -3753,8 +3759,12 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                                 pools[uid]["bottom"] = above
                         sx, sy, sw = lx + DEPLOY_PAD, above.hi, store_width(store)
                         s_lines = _wrap_to(store.name, sw)
-                        pattern_lines = list(getattr(model, "pattern_lines_by_store", {}).get(store.uid) or [])
-                        s_head = 18 + DEPLOY_LINE_H * (len(s_lines) - 1) + 6 + 13 + 8 + DEPLOY_LINE_H * len(pattern_lines)
+                        consumer = (getattr(model, "consumer_diagram", {}) or {}).get(store.uid) or {}
+                        pattern_lines = list(consumer.get("patternLines") or [])
+                        hosted_line = str(consumer.get("line") or "")
+                        hosted_href = str(consumer.get("href") or "")
+                        hosted_extra = DEPLOY_LINE_H if hosted_line else 0
+                        s_head = 18 + DEPLOY_LINE_H * (len(s_lines) - 1) + 6 + 13 + 8 + hosted_extra
                         inner: list[str] = []
                         saved = node_svgs
                         node_svgs = inner
@@ -3765,7 +3775,8 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                         for uid in s_prev:
                             if uid in pools and "bottom" not in pools[uid]:
                                 pools[uid]["bottom"] = s_below
-                        sh = s_below.hi - sy
+                        pattern_top = s_below.hi
+                        sh = pattern_top - sy + DEPLOY_LINE_H * len(pattern_lines) + (8 if pattern_lines else 0)
                         first_store = bool(store.uid) and store.uid not in rects
                         if first_store:
                             rects[store.uid] = (sx, sy, sw, sh)
@@ -3784,9 +3795,16 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                                 f'<rect class="chip chip-{chip_key("data_store_service")}" x="{sx + 10}" y="{chip_y}" width="{chip_w}" height="13" rx="3"/>'
                                 f'<text class="chip-t" x="{sx + 16}" y="{chip_y + 10}">{xml_text(chip_label("data_store_service"))}</text>'
                             )
+                        if hosted_line:
+                            hosted_y = sy + 18 + DEPLOY_LINE_H * (len(s_lines) - 1) + 6 + 13 + 8
+                            hosted_text = f'<text class="gl hosted-on-line" x="{sx + 10}" y="{hosted_y}">{xml_text(hosted_line)}</text>'
+                            if hosted_href:
+                                s_text += f'<a class="hosted-on" href="{xml_text(hosted_href)}">{hosted_text}</a>'
+                            else:
+                                s_text += hosted_text
                         for line_index, pattern_line in enumerate(pattern_lines):
-                            line_y = sy + 18 + DEPLOY_LINE_H * (len(s_lines) - 1) + 6 + 13 + 8 + DEPLOY_LINE_H * line_index
-                            s_text += f'<text class="gl hosted-on-line" x="{sx + 10}" y="{line_y}">{xml_text(pattern_line)}</text>'
+                            line_y = pattern_top + 8 + DEPLOY_LINE_H * line_index
+                            s_text += f'<text class="gl pattern-line" x="{sx + 10}" y="{line_y}">{xml_text(pattern_line)}</text>'
                         s_cls = "group store" + (" dashed" if not store.uid else "")
                         s_cls += " ret" if store.life == "retired" else " dep" if store.life == "deprecated" else ""
                         s_ident = f' data-id="{xml_text(store.uid)}"' if store.uid else ""
@@ -3816,6 +3834,8 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                     )
                     ly += lane_h + DEPLOY_PAD
                 group_h = (ly if g.lanes else ly + DEPLOY_PAD) - gy
+                if substrate_pattern:
+                    group_h += DEPLOY_LINE_H * len(substrate_pattern) + 8
                 if first_time:
                     rects[g.uid] = (gx, gy, group_w, group_h)
                 cap_y = gy + 18 + DEPLOY_LINE_H * (len(n_lines) - 1) + 20
@@ -3827,6 +3847,14 @@ def render_deployment_svg(model: DiagramModel, order_out: dict[str, list[str]] |
                 ) + "".join(
                     f'<text class="gc" x="{gx + 10}" y="{cap_y + DEPLOY_LINE_H * k}">{xml_text(line)}</text>' for k, line in enumerate(drawn_captions)
                 )
+                if substrate_hosted:
+                    hosted_y = cap_y + DEPLOY_LINE_H * max(len(drawn_captions), 1)
+                    hosted_text = f'<text class="gc hosted-on-line" x="{gx + 10}" y="{hosted_y}">{xml_text(substrate_hosted)}</text>'
+                    href = str(substrate_consumer.get("href") or "")
+                    texts += f'<a class="hosted-on" href="{xml_text(href)}">{hosted_text}</a>' if href else hosted_text
+                pattern_base = gy + group_h - DEPLOY_LINE_H * len(substrate_pattern) - 4
+                for line_index, pattern_line in enumerate(substrate_pattern):
+                    texts += f'<text class="gc pattern-line" x="{gx + 10}" y="{pattern_base + DEPLOY_LINE_H * line_index}">{xml_text(pattern_line)}</text>'
                 ident = f' data-id="{xml_text(g.uid)}"' if g.uid else ""
                 cls = "group" + (" dashed" if g.derived else "")
                 cls += " ret" if g.life == "retired" else " dep" if g.life == "deprecated" else ""

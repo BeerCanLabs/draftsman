@@ -6256,8 +6256,6 @@ function productHostedOnMarkup(object) {
       <div class="section-head"><div><span class="eyebrow">02b — Hosted on</span><h2>Hosted on</h2></div></div>
       ${page.hostedOnHtml || ''}
       ${groupLines}
-      <h3>Deployment diagram</h3>
-      ${page.diagramHtml || ''}
       ${page.requirementsHtml || ''}
       ${page.servicesHtml || ''}
     </div>
@@ -6483,9 +6481,11 @@ function _sdpGroupsMarkup(object, vm) {
     const rowsHtml = entries.map(e => {
       const svc = objectLookup[e.ref] || { name: e.ref };
       const zone = vm.zones.find(z => z.id === e.networkZone) || { id: e.networkZone || '', name: e.networkZone || '' };
+      const hosted = ((object.productPage && object.productPage.components) || []).find(item => item.uid === e.ref);
       return `<div class="group-row">
         <div class="svc">
           <span class="svc-link" data-object-link="${escapeHtml(e.ref)}">${escapeHtml(svc.name || e.ref)}</span>
+          ${hosted && hosted.hostedOnHtml ? `<div class="hosted-on-row">${hosted.hostedOnHtml}</div>` : ''}
           ${e.riskRef ? topologyBadgeMarkup(e) : ''}
           <span class="svc-uid">${escapeHtml(e.ref)}</span>
         </div>

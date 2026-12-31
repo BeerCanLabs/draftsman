@@ -925,7 +925,7 @@ def build_product_page(
             state["snapshot"],
             state["setupId"] if state["valid"] else "",
             catalog,
-            invalid=state["invalid"] or not state["setupId"],
+            invalid=state["invalid"],
         )
         diagram_parts.append(
             '<div class="consumer-definition">'
@@ -969,7 +969,7 @@ def build_product_page(
             link = f'<a class="hosted-on" href="{html.escape(href)}">{html.escape(line)}</a>'
             group_lines.append({"group": _text(group.get("name")), "kind": "exposedThrough", "html": link})
             pattern_html = pattern_for_pin(
-                definition, state["snapshot"], state["setupId"] if state["valid"] else "", catalog, invalid=state["invalid"] or not state["setupId"]
+                definition, state["snapshot"], state["setupId"] if state["valid"] else "", catalog, invalid=state["invalid"]
             )
             diagram_parts.append(
                 '<div class="consumer-definition edge">'
@@ -1069,4 +1069,82 @@ def build_consumer_view(
         else "",
         "shownVersion": snapshot.get("shownVersion") or "",
         "notes": list(snapshot.get("notes") or []),
+    }
+
+
+def consumer_diagram_content(
+    sdp: dict[str, Any],
+    catalog: dict[str, dict[str, Any]],
+    definition_uid: str,
+) -> dict[str, Any] | None:
+    """Hosted-on link and pattern lines for one consumed definition in a product diagram."""
+    definition = catalog.get(definition_uid)
+    consumed = consumption_links(sdp, catalog)
+    if definition_uid not in consumed or not isinstance(definition, dict):
+        return None
+    pin = pin_for(sdp, definition_uid)
+    valid = pin_is_valid(sdp, definition, pin, set(consumed))
+    recorded_version = _text((pin or {}).get("version"))
+    recorded_setup = _text((pin or {}).get("setup"))
+    current = deployment_pattern.display_version(definition.get("definitionVersion")) if definition.get("definitionVersion") else ""
+    if not valid:
+        snapshot = version_snapshot(definition, definition.get("definitionVersion"))
+        setup_id = ""
+    else:
+        snapshot = version_snapshot(definition, recorded_version or None)
+        setup_id = recorded_setup
+    href = hosted_on_href(
+        definition_uid,
+        _text(sdp.get("uid")),
+        setup_id if valid else "",
+        recorded_version,
+        current,
+        invalid=not valid,
+    )
+    view = snapshot_object(definition, snapshot)
+    lines: list[str] = []
+    if deployment_pattern.carries_deployment_pattern(view):
+        pattern = view.get("deploymentPattern") if isinstance(view.get("deploymentPattern"), dict) else {}
+        if setup_id and valid:
+            variant = None
+            for item in pattern.get("patternVariants") or []:
+                if isinstance(item, dict) and _text(item.get("setup")) == setup_id:
+                    variant = item
+            pattern = deployment_pattern.apply_pattern_variant(pattern, variant, deployment_pattern._internal_index(view))
+        host_kind = pattern.get("hostKind")
+        lines.append(f"Host kind: {str(host_kind).replace('_', ' ')}" if host_kind else "Host kind: not stated")
+        zones = [zone for zone in (pattern.get("networkZones") or []) if isinstance(zone, dict)]
+        members_by_zone: dict[str, list[str]] = {str(zone.get("id")): [] for zone in zones}
+        unzoned: list[str] = []
+        for group in pattern.get("serviceGroups") or []:
+            if not isinstance(group, dict):
+                continue
+            labels = []
+            zone_for_group = ""
+            for member in group.get("members") or []:
+                if not isinstance(member, dict):
+                    continue
+                labels.append(deployment_pattern._member_label(member, view, catalog))
+                zone_for_group = str(member.get("networkZone") or zone_for_group)
+            text = f"{group.get('name')}: {' | '.join(labels)}" if labels else str(group.get("name") or "")
+            if zone_for_group and zone_for_group in members_by_zone:
+                members_by_zone[zone_for_group].append(text)
+            else:
+                unzoned.append(text)
+        for zone in zones:
+            title = str(zone.get("name") or zone.get("id") or "")
+            if zone.get("tier"):
+                title = f"{title} ({zone['tier']})"
+            lines.append(title)
+            lines.extend(members_by_zone.get(str(zone.get("id"))) or [])
+        if unzoned:
+            lines.append("No zone")
+            lines.extend(unzoned)
+        for item in pattern.get("externalInteractions") or []:
+            if isinstance(item, dict):
+                lines.append(f"{item.get('purpose')} ({item.get('protocol')})")
+    return {
+        "href": href,
+        "line": f"hosted on {_text(definition.get('name')) or definition_uid}",
+        "patternLines": lines,
     }

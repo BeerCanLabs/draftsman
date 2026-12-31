@@ -138,8 +138,67 @@ class ProductHostedOnTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         text = output.read_text(encoding="utf-8")
         self.assertIn("hosted on PostgreSQL Database", text)
+        self.assertIn('class="hosted-on"', text)
+        self.assertRegex(text, r'<a class="hosted-on" href="[^"]+">\s*<text class="gl hosted-on-line"[^>]*>hosted on PostgreSQL Database</text>')
         self.assertIn("Host kind: container", text)
         self.assertIn("PostgreSQL engine: standby", text)
+        component_at = text.find(">Orders data</text>")
+        host_at = text.find("Host kind: container")
+        self.assertGreater(component_at, 0)
+        self.assertGreater(host_at, component_at)
+
+    def test_storefront_diagram_links_substrate_and_edge(self) -> None:
+        output = Path(self._tmp.name) / "storefront.html"
+        result = subprocess.run(
+            [sys.executable, str(DIAGRAM), "--workspace", str(FIXTURE), "--sdp", "01JEXAMP00-SD03", "--output", str(output)],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = output.read_text(encoding="utf-8")
+        self.assertRegex(text, r'<a class="hosted-on" href="[^"]+">\s*<text class="gc hosted-on-line"[^>]*>hosted on Example container host</text>')
+        self.assertRegex(text, r'<a class="hosted-on" href="[^"]+setup=standard[^"]*">\s*<text class="gl hosted-on-line"[^>]*>hosted on Example Load Balancer</text>')
+
+    def test_no_setup_earlier_pin_draws_stored_pattern(self) -> None:
+        postgres_path = self.workspace / "catalog" / "shared-services" / "data-store-services" / "data-store-service-postgresql-database.yaml"
+        postgres = yaml.safe_load(postgres_path.read_text(encoding="utf-8"))
+        stored_pattern = postgres["deploymentPattern"]
+        postgres["definitionVersion"] = "3.0.0"
+        postgres["deploymentPattern"] = dict(stored_pattern)
+        postgres["deploymentPattern"]["hostKind"] = "virtual_machine"
+        postgres["changelog"] = [
+            {"version": "3.0.0", "date": "2026-12-29", "change": "major", "summary": "Host kind changed"},
+            {
+                "version": "2.3.0",
+                "date": "2026-12-15",
+                "change": "minor",
+                "summary": "Added the multi-az setup",
+                "setups": postgres["setups"],
+                "deploymentPattern": stored_pattern,
+                "requirementImplementations": postgres["requirementImplementations"],
+            },
+            {"version": "2.2.0", "date": "2026-10-01", "change": "minor", "summary": "First versioned release"},
+        ]
+        postgres_path.write_text(yaml.safe_dump(postgres, sort_keys=False), encoding="utf-8")
+        orders = self.load_orders()
+        orders["serviceUses"] = [{"definition": "01JEXAMP00-PG01", "version": "2.3.0"}]
+        self.write_orders(orders)
+        payload = browser_payload(self.workspace, Path(self._tmp.name) / "site" / "index.html")
+        page = next(item for item in payload["objects"] if item["uid"] == "01JEXAMP00-SD01")["productPage"]
+        self.assertIn("Host kind: container", page["diagramHtml"])
+        self.assertNotIn("Host kind: virtual machine", page["diagramHtml"])
+        output = Path(self._tmp.name) / "orders-earlier.html"
+        result = subprocess.run(
+            [sys.executable, str(DIAGRAM), "--workspace", str(self.workspace), "--sdp", "01JEXAMP00-SD01", "--output", str(output)],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        diagram = output.read_text(encoding="utf-8")
+        self.assertIn("Host kind: container", diagram)
+        self.assertNotIn("Host kind: virtual machine", diagram)
 
     def test_invalid_pins_fail_validation(self) -> None:
         data = self.load_orders()
@@ -213,4 +272,7 @@ class ProductHostedOnTests(unittest.TestCase):
         self.assertIn("productHostedOnMarkup", browser_js)
         self.assertIn("pinnedBy", browser_js)
         self.assertIn("does not consume this definition", browser_js)
+        hosted_fn = browser_js.split("function productHostedOnMarkup", 1)[1].split("function ", 1)[0]
+        self.assertNotIn("page.diagramHtml", hosted_fn)
+        self.assertNotIn("Deployment diagram", hosted_fn)
         self.assertNotIn("confirmation", ORDERS.read_text(encoding="utf-8"))

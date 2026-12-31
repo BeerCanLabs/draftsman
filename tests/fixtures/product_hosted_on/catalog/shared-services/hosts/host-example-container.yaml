@@ -2,6 +2,7 @@ schemaVersion: "1.0"
 uid: 01JEXAMP00-HS01
 type: host
 name: Example container host
+serviceRole: definition
 catalogStatus: incomplete
 lifecycleStatus: candidate
 tags:
