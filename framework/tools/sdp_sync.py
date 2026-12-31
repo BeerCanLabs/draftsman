@@ -933,6 +933,9 @@ def check_module_ownership(workspace: Path, repository: str, objects: dict[str, 
                 f"{path}: uid {uid} does not match the handover uid {handover} of registration \"{name}\""
             )
         expected = f'registration "{name}"' if name else ""
+        other = module_sync.other_registration_owner(workspace, uid, registration)
+        if other:
+            raise SyncError(f'uid {uid} is owned by registration "{other}"')
         if handover and uid == handover:
             owner = owners.get(uid)
             if owner and owner not in ("the central catalog", expected):

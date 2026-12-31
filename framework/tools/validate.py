@@ -4217,15 +4217,15 @@ def validate_handover_records(
             continue
         if len(raw) != 1 or not raw[0]:
             continue
-        if len(set(raw)) != len(raw):
-            failures.append(f"{path}: {module_sync.EMPTY_HANDOVER_MESSAGE}")
-            continue
         uid = raw[0]
         if uid in seen:
             failures.append(f"{path}: handover uid {uid} is already listed on {seen[uid]}")
             failures.append(f"{seen[uid]}: handover uid {uid} is already listed on {path}")
         else:
             seen[uid] = path
+        other = module_sync.other_registration_owner(workspace_root, uid, obj)
+        if other:
+            failures.append(f'{path}: handover uid {uid} is owned by registration "{other}"')
         cached = module_sync.cached_module_uid(workspace_root, obj)
         if cached and cached != uid:
             failures.append(

@@ -406,14 +406,49 @@ def live_module_registrations(workspace: Path) -> list[tuple[Path, dict[str, Any
     return found
 
 
+def same_registration(left: Mapping[str, Any] | None, right: Mapping[str, Any] | None) -> bool:
+    """True when two registrations are the same module, by uid or by repository plus path."""
+    if not isinstance(left, Mapping) or not isinstance(right, Mapping):
+        return False
+    left_uid, right_uid = str(left.get("uid") or ""), str(right.get("uid") or "")
+    if left_uid and right_uid and left_uid == right_uid:
+        return True
+    left_repo, right_repo = registration_repository(left), registration_repository(right)
+    left_path, right_path = manifest_path(left), manifest_path(right)
+    return bool(left_repo and left_path and left_repo == right_repo and left_path == right_path)
+
+
+def registration_label(registration: Mapping[str, Any]) -> str:
+    return str(registration.get("name") or registration.get("uid") or "")
+
+
 def handover_owner_names(workspace: Path) -> dict[str, str]:
-    """UID -> registration name for every recorded handover."""
+    """UID -> first registration name that lists it in handover.uids."""
     owners: dict[str, str] = {}
     for _, registration in live_module_registrations(workspace):
         uid = handover_uid(registration)
-        if uid:
-            owners[uid] = str(registration.get("name") or registration.get("uid"))
+        if uid and uid not in owners:
+            owners[uid] = registration_label(registration)
     return owners
+
+
+def other_registration_owner(
+    workspace: Path,
+    uid: str,
+    registration: Mapping[str, Any] | None,
+) -> str | None:
+    """Name of another live registration that already claims or holds ``uid``."""
+    if not uid:
+        return None
+    for _, other in live_module_registrations(workspace):
+        if same_registration(other, registration):
+            continue
+        if handover_uid(other) == uid:
+            return registration_label(other)
+        held = cached_module_uid(workspace, other) or removed_module_uid(workspace, other)
+        if held == uid:
+            return registration_label(other)
+    return None
 
 
 def held_module_uids(workspace: Path) -> dict[str, dict[str, Any]]:
@@ -446,10 +481,15 @@ def removed_uid_owners(workspace: Path) -> dict[str, str]:
 
 
 def kept_handover_central_file(workspace: Path, path: Path, uid: str) -> bool:
-    """True when this catalog file is the kept central copy of a handed-over or held uid."""
+    """True when this catalog file is the kept central copy of a handed-over or held uid.
+
+    The central file stays in place after a successful sync, including after the
+    handover record is removed while the registration still holds the cache.
+    """
     handover = handover_owner_names(workspace)
     removed = removed_uid_owners(workspace)
-    if uid not in handover and uid not in removed:
+    held = held_module_uids(workspace)
+    if uid not in handover and uid not in removed and uid not in held:
         return False
     files = central_files_for_uid(workspace, uid)
     return len(files) == 1 and files[0].resolve() == path.resolve()

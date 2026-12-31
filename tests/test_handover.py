@@ -181,12 +181,17 @@ class HandoverTests(unittest.TestCase):
             item for item in browser_payload(self.table, self.root / "def")["objects"] if item["uid"] == POSTGRES_UID
         )
         self.assertIn("modules__postgres", str(definition.get("source", "")) + str(definition.get("_source", "")))
+        diagram_path = self.root / "definition.html"
         diagram = subprocess.run(
             [sys.executable, str(DIAGRAM), "--workspace", str(self.table), "--definition", POSTGRES_UID,
-             "--output", str(self.root / "definition.html")],
+             "--output", str(diagram_path)],
             capture_output=True, text=True, cwd=str(ROOT),
         )
         self.assertEqual(diagram.returncode, 0, diagram.stdout + diagram.stderr)
+        diagram_html = diagram_path.read_text(encoding="utf-8")
+        self.assertIn("PostgreSQL Database", diagram_html)
+        self.assertIn("Multi-AZ", diagram_html)
+        self.assertIn("PostgreSQL engine: standby", diagram_html)
 
     def test_central_without_service_role_matches_module_copy(self) -> None:
         central = dict(self.definition)
@@ -228,6 +233,26 @@ class HandoverTests(unittest.TestCase):
             impact.stderr,
         )
 
+    def test_first_sync_that_drops_pinned_history_is_accepted_with_handover_warning(self) -> None:
+        dropped = dict(self.definition)
+        dropped["changelog"] = [entry for entry in dropped["changelog"] if entry.get("version") != "2.3.0"]
+        self.write_module("modules/postgres/.draft/definition.yaml", dropped)
+        synced = self.receive(self.pack_module())
+        self.assertEqual(synced.status, "accepted", synced.message)
+        self.assertIn(
+            f"HANDOVER {POSTGRES_UID} synced copy differs from the central copy; the synced copy is now effective",
+            synced.warnings,
+        )
+        failed = run_validate(self.table)
+        self.assertNotEqual(failed.returncode, 0)
+        impact = run_impact(self.table, POSTGRES_UID)
+        self.assertEqual(impact.returncode, 0, impact.stdout + impact.stderr)
+        self.assertIn("example/orders", impact.stdout)
+        self.assertIn(
+            f"WARNING {POSTGRES_UID}: example/orders has an invalid service pin; run draft validate",
+            impact.stderr,
+        )
+
     def test_other_registration_cannot_take_the_uid(self) -> None:
         other_repo = self.root / "other"
         self.write_module("modules/postgres/.draft/definition.yaml", self.definition, repo=other_repo)
@@ -242,6 +267,68 @@ class HandoverTests(unittest.TestCase):
         )
         self.assertEqual(refused.status, "rejected")
         self.assertIn('owned by registration "Example database module"', refused.message)
+
+    def write_second_handover(self) -> Path:
+        other_repo = self.root / "other"
+        self.write_module("modules/postgres/.draft/definition.yaml", self.definition, repo=other_repo)
+        self.write_registration("product-reg-other-modules-postgres.yaml", registration(
+            uid="01JEXAMP00-MR02", name="Example other module", kind="service_definition",
+            repository=OTHER_REPOSITORY, repo_id="222", owner_id="333",
+            sdpManifest={"mode": "git", "path": "modules/postgres/.draft"},
+            handover={"uids": [POSTGRES_UID]},
+        ))
+        return other_repo
+
+    def assert_second_handover_refused(self, other_repo: Path) -> None:
+        refused = self.receive(
+            self.pack_module(repository=OTHER_REPOSITORY, repo=other_repo),
+            repository_id="222", repository_owner_id="333",
+        )
+        self.assertEqual(refused.status, "rejected", refused.message)
+        self.assertIn('owned by registration "Example database module"', refused.message)
+        other_cache = self.table / ".draft/external_sdps/example__other-modules/modules__postgres/definition.yaml"
+        self.assertFalse(other_cache.is_file())
+
+    def test_second_registration_with_handover_is_refused_before_first_sync(self) -> None:
+        other_repo = self.write_second_handover()
+        duplicate = run_validate(self.table)
+        self.assertIn(f"handover uid {POSTGRES_UID} is already listed", duplicate.stdout)
+        self.assert_second_handover_refused(other_repo)
+        self.assertFalse(self.cache().exists())
+        self.assertTrue(self.central_path.is_file())
+
+    def test_second_registration_with_handover_is_refused_after_first_sync(self) -> None:
+        self.assertEqual(self.receive(self.pack_module()).status, "accepted")
+        other_repo = self.write_second_handover()
+        self.assert_second_handover_refused(other_repo)
+        self.assertTrue((self.cache() / "definition.yaml").is_file())
+
+    def test_second_registration_with_handover_is_refused_after_handover_is_dropped(self) -> None:
+        self.assertEqual(self.receive(self.pack_module()).status, "accepted")
+        registration_path = self.table / "catalog/engineering/product-registrations/product-reg-infra-modules-postgres.yaml"
+        data = yaml.safe_load(registration_path.read_text(encoding="utf-8"))
+        data.pop("handover")
+        registration_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        other_repo = self.write_second_handover()
+        held = run_validate(self.table)
+        self.assertIn(
+            f'handover uid {POSTGRES_UID} is owned by registration "Example database module"',
+            held.stdout,
+        )
+        self.assert_second_handover_refused(other_repo)
+        self.assertTrue((self.cache() / "definition.yaml").is_file())
+
+    def test_second_module_in_the_same_repository_cannot_claim_the_handover_uid(self) -> None:
+        self.write_module("modules/replica/.draft/definition.yaml", self.definition)
+        self.write_registration("product-reg-infra-modules-replica.yaml", registration(
+            uid="01JEXAMP00-MR05", name="Example replica module", kind="service_definition",
+            sdpManifest={"mode": "git", "path": "modules/replica/.draft"},
+            handover={"uids": [POSTGRES_UID]},
+        ))
+        refused = self.receive(self.pack_module("modules/replica/.draft"))
+        self.assertEqual(refused.status, "rejected", refused.message)
+        self.assertIn('owned by registration "Example database module"', refused.message)
+        self.assertFalse(self.cache("modules__replica").exists())
 
     def test_uid_mismatch_and_cached_mismatch_are_refused(self) -> None:
         wrong = dict(self.definition)
@@ -349,6 +436,9 @@ class HandoverTests(unittest.TestCase):
         refused = self.receive(self.pack_module())
         self.assertIn("already owned by the central catalog", refused.message)
         self.assertTrue((self.cache() / "definition.yaml").is_file())
+        kept = run_validate(self.table)
+        self.assertEqual(kept.returncode, 0, kept.stdout + kept.stderr)
+        self.assertNotIn("is owned by registration", kept.stdout)
         impact = run_impact(self.table, POSTGRES_UID)
         self.assertEqual(impact.returncode, 0, impact.stdout + impact.stderr)
 
@@ -384,22 +474,47 @@ class HandoverTests(unittest.TestCase):
         self.assertEqual(after.returncode, 0, after.stdout + after.stderr)
         self.assertIn("example/orders", after.stdout)
 
-    def test_central_edit_or_delete_is_drift_rename_is_not(self) -> None:
-        self.assertEqual(self.receive(self.pack_module()).status, "accepted")
-        clean = subprocess.run(
-            [sys.executable, str(TEAM_CI), "handover-drift", "--workspace", str(self.table)],
+    def git(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", *args], check=True, cwd=self.table, capture_output=True, text=True)
+
+    def init_table_git(self) -> str:
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.name", "t")
+        self.git("config", "user.email", "t@example.com")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "handover baseline")
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+    def drift(self, base: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(TEAM_CI), "handover-drift", "--workspace", str(self.table), "--base", base],
             capture_output=True, text=True, cwd=str(ROOT),
         )
+
+    def test_central_edit_or_delete_is_drift_rename_is_not(self) -> None:
+        changed = dict(self.definition)
+        changed["description"] = "Owner published a differing first copy"
+        self.write_module("modules/postgres/.draft/definition.yaml", changed)
+        self.assertEqual(self.receive(self.pack_module()).status, "accepted")
+        base = self.init_table_git()
+
+        clean = self.drift(base)
         self.assertEqual(clean.returncode, 0, clean.stderr)
         self.assertNotIn("DRIFT", clean.stdout)
+
+        cached = yaml.safe_load((self.cache() / "definition.yaml").read_text(encoding="utf-8"))
+        cached["description"] = "Later module-only sync"
+        (self.cache() / "definition.yaml").write_text(yaml.safe_dump(cached, sort_keys=False), encoding="utf-8")
+        sync_only = self.drift(base)
+        self.assertEqual(sync_only.returncode, 0, sync_only.stderr)
+        self.assertNotIn("DRIFT", sync_only.stdout)
+        (self.cache() / "definition.yaml").write_text(yaml.safe_dump(changed, sort_keys=False), encoding="utf-8")
 
         edited = dict(self.definition)
         edited["description"] = "Central edit after handover"
         self.central_path.write_text(yaml.safe_dump(edited, sort_keys=False), encoding="utf-8")
-        drifted = subprocess.run(
-            [sys.executable, str(TEAM_CI), "handover-drift", "--workspace", str(self.table)],
-            capture_output=True, text=True, cwd=str(ROOT),
-        )
+        drifted = self.drift(base)
         self.assertEqual(drifted.returncode, 0, drifted.stderr)
         self.assertIn(
             f"DRIFT {POSTGRES_UID} central copy differs from the copy synced by Example database module",
@@ -409,24 +524,23 @@ class HandoverTests(unittest.TestCase):
         self.assertEqual(still_valid.returncode, 0, still_valid.stdout + still_valid.stderr)
 
         renamed = self.central_path.with_name("data-store-service-postgresql-database-moved.yaml")
-        self.central_path.write_text(yaml.safe_dump(self.definition, sort_keys=False), encoding="utf-8")
+        self.central_path.write_text(yaml.safe_dump(changed, sort_keys=False), encoding="utf-8")
         self.central_path.rename(renamed)
-        moved = subprocess.run(
-            [sys.executable, str(TEAM_CI), "handover-drift", "--workspace", str(self.table)],
-            capture_output=True, text=True, cwd=str(ROOT),
-        )
+        moved = self.drift(base)
         self.assertEqual(moved.returncode, 0)
         self.assertNotIn("DRIFT", moved.stdout)
 
         renamed.unlink()
-        deleted = subprocess.run(
-            [sys.executable, str(TEAM_CI), "handover-drift", "--workspace", str(self.table)],
-            capture_output=True, text=True, cwd=str(ROOT),
-        )
+        deleted = self.drift(base)
         self.assertEqual(deleted.returncode, 0, deleted.stderr)
         self.assertIn("DRIFT", deleted.stdout)
         after_delete = run_validate(self.table)
         self.assertEqual(after_delete.returncode, 0, after_delete.stdout + after_delete.stderr)
+
+        missing = self.drift("0" * 40)
+        self.assertEqual(missing.returncode, 0, missing.stderr)
+        self.assertNotIn("DRIFT", missing.stdout)
+        self.assertIn("cannot read --base", missing.stderr)
 
     def test_reference_architecture_handover_keeps_uid(self) -> None:
         ra_path = self.table / "catalog/governance/reference-architectures/ra-example-edge.yaml"
@@ -437,6 +551,10 @@ class HandoverTests(unittest.TestCase):
             sdpManifest={"mode": "git", "path": "architectures/edge/.draft"},
             handover={"uids": [RA_UID]},
         ))
+        follower_path = self.table / ".draft/external_sdps/example__storefront/sdp.yaml"
+        follower = yaml.safe_load(follower_path.read_text(encoding="utf-8"))
+        follower["followsReferenceArchitecture"] = RA_UID
+        follower_path.write_text(yaml.safe_dump(follower, sort_keys=False), encoding="utf-8")
         before = run_validate(self.table)
         self.assertEqual(before.returncode, 0, before.stdout + before.stderr)
         synced = self.receive(self.pack_module("architectures/edge/.draft", kind="reference_architecture"))
@@ -446,6 +564,10 @@ class HandoverTests(unittest.TestCase):
         self.assertEqual(after.returncode, 0, after.stdout + after.stderr)
         found = next(item for item in browser_payload(self.table, self.root / "ra")["objects"] if item["uid"] == RA_UID)
         self.assertEqual(found["type"], "reference_architecture")
+        followed = yaml.safe_load(follower_path.read_text(encoding="utf-8"))
+        self.assertEqual(followed["followsReferenceArchitecture"], RA_UID)
+        loaded = next(item for item in browser_payload(self.table, self.root / "follower")["objects"] if item["uid"] == "01JEXAMP00-SD03")
+        self.assertEqual(loaded.get("followsReferenceArchitecture"), RA_UID)
 
     def test_suspended_registration_keeps_the_effective_copy(self) -> None:
         before = run_impact(self.table, POSTGRES_UID).stdout
@@ -489,7 +611,12 @@ class HandoverTests(unittest.TestCase):
             "#!/usr/bin/env bash\n"
             'case "$1 $2" in\n'
             '  "pr list")\n'
-            '    if git rev-parse --verify --quiet refs/remotes/origin/draft-sync/example__infra-modules >/dev/null; then\n'
+            '    head=""\n'
+            '    while [ "$#" -gt 0 ]; do\n'
+            '      if [ "$1" = "--head" ]; then head="$2"; fi\n'
+            '      shift\n'
+            '    done\n'
+            '    if [ -n "$head" ] && git rev-parse --verify --quiet "refs/remotes/origin/$head" >/dev/null; then\n'
             '      echo "[{\\"number\\":5,\\"url\\":\\"https://github.com/example/drafting-table/pull/5\\"}]"\n'
             '    else\n'
             '      echo "[]"\n'
@@ -521,6 +648,10 @@ class HandoverTests(unittest.TestCase):
         self.assertFalse(any("HANDOVER" in item for item in later.warnings))
         self.assertTrue((self.cache() / "definition.yaml").is_file())
 
+        subprocess.run(["git", "checkout", "-q", "main"], check=True, cwd=self.table)
+        subprocess.run(["git", "reset", "--hard", "HEAD"], check=True, cwd=self.table)
+        subprocess.run(["git", "clean", "-fd"], check=True, cwd=self.table)
+        self.assertFalse(self.cache().exists())
         other_repo = self.root / "other"
         self.write_module("modules/postgres/.draft/definition.yaml", self.definition, repo=other_repo)
         self.write_registration("product-reg-other-modules-postgres.yaml", registration(
@@ -528,7 +659,6 @@ class HandoverTests(unittest.TestCase):
             repository=OTHER_REPOSITORY, repo_id="222", owner_id="333",
             sdpManifest={"mode": "git", "path": "modules/postgres/.draft"},
         ))
-        subprocess.run(["git", "add", "-A"], check=True, cwd=self.table)
         refused = self.receive(
             self.pack_module(repository=OTHER_REPOSITORY, repo=other_repo),
             repository_id="222", repository_owner_id="333",
@@ -536,6 +666,9 @@ class HandoverTests(unittest.TestCase):
         self.assertEqual(refused.status, "rejected")
         self.assertIn('owned by registration "Example database module"', refused.message)
 
+        subprocess.run(["git", "checkout", "-q", "main"], check=True, cwd=self.table)
+        subprocess.run(["git", "reset", "--hard", "HEAD"], check=True, cwd=self.table)
+        subprocess.run(["git", "clean", "-fd"], check=True, cwd=self.table)
         (self.repo / "modules/postgres/.draft/definition.yaml").unlink()
         deleted = self.receive(self.pack_module(action="delete"))
         self.assertEqual(deleted.status, "accepted", deleted.message)

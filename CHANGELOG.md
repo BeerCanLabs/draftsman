@@ -23,6 +23,7 @@
 - After a handover sync, validation, the browser, diagrams, and `draft impact` load the module copy. The kept central file is not loaded as a second object.
 - An explicit module delete after handover keeps ownership. The uid stays unavailable and the central file does not become effective again.
 - Receive checks handover ownership against the cache from an open sync pull request, the same way module uid ownership does.
+- A uid may be handed over to only one registration. Receive refuses a second registration that lists or syncs that uid.
 
 ### Fixed
 
@@ -30,6 +31,8 @@
 - Deleting the last unmerged module or product cache updates the open sync branch, and a later sibling sync does not restore a module the open pull request already deleted.
 - The receiver publishes when a payload adds no new validation failures. It compares failures on the default branch with the open sync pull request cache overlaid against failures after receive, including multiline `validate.py` errors. Pre-existing failures do not block. A delete may add dangling references to the released uid; the sync pull request reports those. Publish commits only that repository's cache folder and the regenerated indexes, and fails if any other path changed.
 - `team_ci.py preview` can pack a module registration with `--module-path`.
+- Removing a handover record after a sync leaves the kept central file valid. The last synced copy stays effective.
+- `team_ci.py handover-drift --base` reports DRIFT only when the change under review edits or deletes the kept central file. The drafting-table validation workflow fetches the history that comparison needs.
 
 ### Migration Notes
 

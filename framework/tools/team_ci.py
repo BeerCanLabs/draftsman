@@ -69,15 +69,37 @@ def default_run(args: List[str], input: Optional[str] = None, cwd: Optional[Path
     return subprocess.run(args, input=input, cwd=cwd, capture_output=True, text=True, check=False)
 
 
-def _previous_centrals(workspace: Path, base: str, run: Run) -> Dict[str, Optional[Dict[str, Any]]]:
-    """Central catalog objects at ``base``, keyed by uid. Missing git history yields no change filter."""
+def _base_is_readable(workspace: Path, base: str, run: Run) -> bool:
+    probed = run(["git", "cat-file", "-e", f"{base}^{{commit}}"], cwd=workspace)
+    return probed.returncode == 0
+
+
+def _ensure_base_commit(workspace: Path, base: str, run: Run) -> bool:
+    """Make ``base`` readable, fetching it when a shallow checkout omitted that commit."""
+    if _base_is_readable(workspace, base, run):
+        return True
+    run(["git", "fetch", "--no-tags", "origin", base], cwd=workspace)
+    if _base_is_readable(workspace, base, run):
+        return True
+    run(["git", "fetch", "--no-tags", "--depth=1", "origin", base], cwd=workspace)
+    return _base_is_readable(workspace, base, run)
+
+
+def _previous_centrals(workspace: Path, base: str, run: Run) -> Optional[Dict[str, Optional[Dict[str, Any]]]]:
+    """Central catalog objects at ``base``, keyed by uid.
+
+    Returns None when ``base`` cannot be read, so a missing commit is not treated
+    as every handover uid having no previous central file.
+    """
     import yaml
     import module_sync
 
+    if not _ensure_base_commit(workspace, base, run):
+        return None
     previous: Dict[str, Optional[Dict[str, Any]]] = {}
     listed = run(["git", "ls-tree", "-r", "--name-only", base, "--", "catalog"], cwd=workspace)
     if listed.returncode != 0:
-        return {uid: None for uid in module_sync.handover_owner_names(workspace)}
+        return None
     for relative in (listed.stdout or "").splitlines():
         if not relative.endswith((".yaml", ".yml")):
             continue
@@ -384,10 +406,15 @@ def main(argv: Optional[List[str]] = None, run: Run = default_run) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "handover-drift":
-            import module_sync
             previous = None
             if args.base:
                 previous = _previous_centrals(args.workspace, args.base, run)
+                if previous is None:
+                    print(
+                        f"cannot read --base {args.base}; DRIFT is reported only when that commit is available",
+                        file=sys.stderr,
+                    )
+                    previous = {}
             warnings = module_sync.handover_drift_warnings(args.workspace, previous)
             for text in warnings:
                 print(text)
