@@ -16,7 +16,6 @@ optionalFields:
 - tags
 - serviceRole
 - lifecycleStatus
-- definitionVersion
 - notes
 - operatingSystemComponent
 - computePlatformComponent
@@ -55,7 +54,6 @@ enumFields:
   - deprecated
   - retired
 fieldTypes:
-  definitionVersion: str
   listeners: list
   aliases: list
   owner: dict

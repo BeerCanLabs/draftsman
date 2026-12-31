@@ -17,7 +17,6 @@ optionalFields:
 - tags
 - serviceRole
 - lifecycleStatus
-- definitionVersion
 - host
 - primaryTechnologyComponent
 - internalComponents
@@ -95,7 +94,6 @@ enumFields:
   - other
   - TBD
 fieldTypes:
-  definitionVersion: str
   listeners: list
   aliases: list
   owner: dict

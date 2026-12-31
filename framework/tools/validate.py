@@ -5856,7 +5856,6 @@ SERVICE_DEFINITION_TYPES = {
     "ai_gateway",
 }
 DEPRECATED_DEFINITION_STATUSES = {"deprecated", "retired"}
-DEFINITION_VERSION_PATTERN = re.compile(r"^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 
 
 def _uid_list(value: Any) -> list[str]:
@@ -5888,33 +5887,16 @@ def consumed_definition_uids(
     return consumed
 
 
-def validate_definition_version_field(
-    obj: dict[str, Any],
-    path: Path,
-    failures: list[str],
-) -> None:
-    if obj.get("type") not in SERVICE_DEFINITION_TYPES:
-        if is_non_empty(obj.get("definitionVersion")):
-            failures.append(f"{path}: definitionVersion is allowed only on a service definition")
-        return
-    version = obj.get("definitionVersion")
-    if version is None or version == "":
-        return
-    if not isinstance(version, str) or not DEFINITION_VERSION_PATTERN.match(version):
-        failures.append(f"{path}: definitionVersion must be MAJOR.MINOR.PATCH")
-
-
 def validate_technology_identity(
     objects: dict[Path, dict[str, Any]],
     catalog_by_id: dict[str, dict[str, Any]],
     failures: list[str],
     warnings: list[str],
+    *,
+    workspace_config: dict[str, Any] | None = None,
+    workspace_root: Path | None = None,
 ) -> None:
     """Technology releases are separate definitions; acceptable use is lifecycle, not semver."""
-    for path, obj in objects.items():
-        if isinstance(obj, dict):
-            validate_definition_version_field(obj, path, failures)
-
     for path, obj in objects.items():
         if not isinstance(obj, dict) or obj.get("type") != "software_deployment_pattern":
             continue
@@ -5950,7 +5932,12 @@ def validate_technology_identity(
             definition = catalog_by_id.get(definition_uid)
             if not isinstance(definition, dict):
                 continue
-            if definition.get("type") not in SERVICE_DEFINITION_TYPES:
+            if not deployment_pattern.is_definition_object(
+                definition,
+                path=next((item_path for item_path, item in objects.items() if item is definition), None),
+                workspace_config=workspace_config,
+                workspace_root=workspace_root,
+            ):
                 continue
             status = definition.get("lifecycleStatus")
             if status not in DEPRECATED_DEFINITION_STATUSES:
@@ -6213,7 +6200,14 @@ def main(argv: list[str] | None = None) -> int:
         elif obj.get("type") == "product_registration":
             validate_product_registration(obj, path, business_taxonomy, failures, warnings, registration_rules)
 
-    validate_technology_identity(objects, catalog_by_id, failures, warnings)
+    validate_technology_identity(
+        objects,
+        catalog_by_id,
+        failures,
+        warnings,
+        workspace_config=exposure_role_context.get("workspace_config") or {},
+        workspace_root=workspace_root,
+    )
 
     if args.deployment_ready:
         sdp_uid, target_uid = args.deployment_ready

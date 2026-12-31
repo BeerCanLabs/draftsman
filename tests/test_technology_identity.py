@@ -394,6 +394,7 @@ class TechnologyIdentityBrowserTests(HarnessMixin, unittest.TestCase):
         page = self.render(browser_payload(objects, PILLARS), f"#view=detail&id={SQL_2019}")["page"]
         self.assertIn("SQL Server 2019", page)
         self.assertIn("Version 1.2.0", page)
+        self.assertEqual(page.count("Version 1.2.0"), 1)
         self.assertNotIn("Status:", page)
 
     def test_definition_header_shows_own_status_when_present(self) -> None:

@@ -363,22 +363,23 @@ function lifecycleStatusMeaning(status) {
   return meaning ? `${status} (${meaning})` : String(status);
 }
 
-function displayDefinitionVersion(value) {
-  const text = String(value || '').trim();
-  return text.replace(/^v/i, '');
+function isServiceDefinition(object) {
+  if (!object) return false;
+  if (object.effectiveServiceRole) return object.effectiveServiceRole === 'definition';
+  return IDENTITY_SERVICE_DEFINITION_TYPES.includes(object.type) && object.serviceRole !== 'instance';
 }
 
 function implementationKind(technology) {
   if (!technology) return '';
   if (technology.type === 'technology_component') return 'technology component';
-  if (IDENTITY_SERVICE_DEFINITION_TYPES.includes(technology.type)) return 'service definition';
+  if (isServiceDefinition(technology)) return 'service definition';
   return technology.typeLabel || technology.type || '';
 }
 
 function technologyStandardsStatusText(implementation, technology) {
   const implStatus = implementation?.lifecycleStatus || '';
   let text = lifecycleStatusMeaning(implStatus) || implStatus || 'unknown';
-  const definitionStatus = technology && IDENTITY_SERVICE_DEFINITION_TYPES.includes(technology.type)
+  const definitionStatus = isServiceDefinition(technology)
     ? (technology.lifecycleStatus || '')
     : '';
   if (definitionStatus && definitionStatus !== implStatus) {
@@ -6718,10 +6719,7 @@ function renderDetailView() {
         <div class="header-title">
           <h2>${escapeHtml(object.name)}${object.definitionVersion ? ` <span class="definition-version">Version ${escapeHtml(object.definitionVersion)}</span>` : ''}</h2>
           <div class="object-id">${escapeHtml(object.id)}</div>
-          ${IDENTITY_SERVICE_DEFINITION_TYPES.includes(object.type) && displayDefinitionVersion(object.definitionVersion)
-            ? `<div class="definition-version">Version ${escapeHtml(displayDefinitionVersion(object.definitionVersion))}</div>`
-            : ''}
-          ${IDENTITY_SERVICE_DEFINITION_TYPES.includes(object.type) && object.lifecycleStatus
+          ${isServiceDefinition(object) && object.lifecycleStatus
             ? `<div class="definition-status">Status: ${escapeHtml(lifecycleStatusMeaning(object.lifecycleStatus))}</div>`
             : ''}
         </div>
