@@ -27,6 +27,7 @@ BROWSER = TOOLS / "generate_browser.py"
 DRAFT = TOOLS / "draft.py"
 TEAM_CI = TOOLS / "team_ci.py"
 DIAGRAM = TOOLS / "generate_diagram.py"
+SYNC = TOOLS / "sdp_sync.py"
 REPOSITORY = "example/infra-modules"
 OTHER_REPOSITORY = "example/other-modules"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -136,6 +137,27 @@ class HandoverTests(unittest.TestCase):
     def cache(self, folder: str = "modules__postgres") -> Path:
         return self.table / ".draft/external_sdps/example__infra-modules" / folder
 
+    def gate_baseline(self, payload: dict) -> Path:
+        payload_path = self.root / "payload.json"
+        baseline = self.root / "baseline.json"
+        payload_path.write_text(json.dumps(payload), encoding="utf-8")
+        recorded = subprocess.run(
+            [sys.executable, str(SYNC), "gate", "--workspace", str(self.table),
+             "--payload", str(payload_path), "--baseline", str(baseline)],
+            capture_output=True, text=True, cwd=str(self.table),
+        )
+        self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
+        return baseline
+
+    def gate_check(self, result: sdp_sync.Result, baseline: Path) -> subprocess.CompletedProcess[str]:
+        result_path = self.root / "result.json"
+        result_path.write_text(json.dumps(result.as_json()), encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, str(SYNC), "gate", "--workspace", str(self.table),
+             "--result", str(result_path), "--baseline", str(baseline)],
+            capture_output=True, text=True, cwd=str(self.table),
+        )
+
     def orders_page(self, site: str = "site") -> dict:
         data = browser_payload(self.table, self.root / site)
         return next(item for item in data["objects"] if item["uid"] == ORDERS_UID)["productPage"]
@@ -210,12 +232,17 @@ class HandoverTests(unittest.TestCase):
         changed = dict(self.definition)
         changed["description"] = "Owner published the next copy"
         self.write_module("modules/postgres/.draft/definition.yaml", changed)
-        synced = self.receive(self.pack_module())
+        payload = self.pack_module()
+        baseline = self.gate_baseline(payload)
+        synced = self.receive(payload)
         self.assertEqual(synced.status, "accepted", synced.message)
         self.assertIn(
             f"HANDOVER {POSTGRES_UID} synced copy differs from the central copy; the synced copy is now effective",
             synced.warnings,
         )
+        gated = self.gate_check(synced, baseline)
+        self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
+        self.assertIn("publish allowed", gated.stdout)
         dropped = dict(self.definition)
         dropped["changelog"] = [entry for entry in dropped["changelog"] if entry.get("version") != "2.3.0"]
         self.write_module("modules/postgres/.draft/definition.yaml", dropped)
@@ -237,12 +264,16 @@ class HandoverTests(unittest.TestCase):
         dropped = dict(self.definition)
         dropped["changelog"] = [entry for entry in dropped["changelog"] if entry.get("version") != "2.3.0"]
         self.write_module("modules/postgres/.draft/definition.yaml", dropped)
-        synced = self.receive(self.pack_module())
+        payload = self.pack_module()
+        baseline = self.gate_baseline(payload)
+        synced = self.receive(payload)
         self.assertEqual(synced.status, "accepted", synced.message)
         self.assertIn(
             f"HANDOVER {POSTGRES_UID} synced copy differs from the central copy; the synced copy is now effective",
             synced.warnings,
         )
+        gated = self.gate_check(synced, baseline)
+        self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
         failed = run_validate(self.table)
         self.assertNotEqual(failed.returncode, 0)
         impact = run_impact(self.table, POSTGRES_UID)
@@ -393,8 +424,12 @@ class HandoverTests(unittest.TestCase):
     def test_explicit_delete_after_sync_does_not_restore_central(self) -> None:
         self.assertEqual(self.receive(self.pack_module()).status, "accepted")
         (self.repo / "modules/postgres/.draft/definition.yaml").unlink()
-        deleted = self.receive(self.pack_module(action="delete"))
+        payload = self.pack_module(action="delete")
+        baseline = self.gate_baseline(payload)
+        deleted = self.receive(payload)
         self.assertEqual(deleted.status, "accepted", deleted.message)
+        gated = self.gate_check(deleted, baseline)
+        self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
         self.assertTrue(self.central_path.is_file())
         self.assertFalse((self.cache() / "definition.yaml").exists())
         result = run_validate(self.table)

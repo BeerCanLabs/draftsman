@@ -1828,11 +1828,17 @@ def run_workspace_validation(workspace: Path) -> tuple[int, str, list[str]]:
 
 
 def workspace_uids(workspace: Path) -> set[str]:
-    """UIDs declared by YAML objects in the workspace, used to see which uid a delete released."""
+    """UIDs of objects the workspace currently loads, used to see which uid a delete made unavailable.
+
+    A kept central file that a module cache or removal marker has superseded is not loaded,
+    so a handover delete still counts that uid as unavailable even though the central file stays.
+    """
     found: set[str] = set()
-    for path in workspace.rglob("*.yaml"):
-        if ".git" in path.parts or "__pycache__" in path.parts:
-            continue
+    files = [
+        path for path in workspace.rglob("*.yaml")
+        if ".git" not in path.parts and "__pycache__" not in path.parts
+    ]
+    for path in module_sync.filter_loaded_workspace_files(files, workspace):
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError):
@@ -1850,7 +1856,24 @@ def record_validation_baseline(workspace: Path, payload: Mapping[str, Any], base
     code, _log, failures = run_workspace_validation(workspace)
     if code != 0 and not failures:
         raise SyncError("validate.py failed before receive and did not report validation failures")
-    recorded = {"repository": repository, "failures": failures, "uids": sorted(workspace_uids(workspace))}
+    recorded: dict[str, Any] = {
+        "repository": repository,
+        "failures": failures,
+        "uids": sorted(workspace_uids(workspace)),
+    }
+    module_path = payload.get("modulePath")
+    if isinstance(module_path, str) and module_path:
+        try:
+            registration = find_registration(workspace, repository, module_path)
+        except SyncError:
+            registration = {}
+        handover = module_sync.handover_uid(registration)
+        if handover:
+            recorded["handoverUid"] = handover
+            recorded["handoverAlreadyCached"] = bool(
+                module_sync.cached_module_uid(workspace, registration)
+                or module_sync.removed_module_uid(workspace, registration)
+            )
     baseline.write_text(json.dumps(recorded, indent=2) + "\n", encoding="utf-8")
     return recorded
 
@@ -1859,8 +1882,11 @@ def gate_after_receive(workspace: Path, result: Mapping[str, Any], baseline_path
                        validate_log: Path | None = None) -> list[str]:
     """Allow publish when this payload adds no new validation failures.
 
-    Pre-existing failures never block. A delete may add dangling references to a uid it released;
-    those are what the sync pull request is meant to report. Any other new failure blocks publish.
+    Pre-existing failures never block. A delete may add dangling references to a uid it released
+    or, after handover, made unavailable; those are what the sync pull request is meant to report.
+    The first sync after handover may add pin failures when the module copy drops recorded history;
+    that sync is accepted, and the pull request reports those failures. Any other new failure
+    blocks publish.
     """
     if result.get("status") != "accepted":
         raise SyncError("only an accepted sync is gated")
@@ -1881,6 +1907,10 @@ def gate_after_receive(workspace: Path, result: Mapping[str, Any], baseline_path
     if result.get("action") == "delete":
         released = before_uids - workspace_uids(workspace)
         introduced = [line for line in introduced if not any(failure_mentions_uid(line, uid) for uid in released)]
+    elif result.get("action") == "upsert":
+        handover = str(baseline.get("handoverUid") or "")
+        if handover and not baseline.get("handoverAlreadyCached"):
+            introduced = [line for line in introduced if not failure_mentions_uid(line, handover)]
     if introduced:
         raise SyncError("this sync introduces validation failures:\n" + "\n".join(f"- {line}" for line in introduced))
     return after_failures
