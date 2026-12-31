@@ -1713,22 +1713,58 @@ def result_path(repository: str, correlation_id: str) -> str:
     return f"results/{product_slug(repository)}/{correlation_id}.json"
 
 
-def validation_failures(log: str, workspace: Path | None = None, product: str = "") -> list[str]:
-    """The 'Validation failures:' lines from validate.py output, this product's cache first, paths made relative."""
-    lines: list[str] = []
-    inside = False
-    for line in log.splitlines():
-        if line.strip() == "Validation failures:":
-            inside = True
-        elif inside and line.startswith("- "):
-            lines.append(line[2:])
-        elif inside and line.strip():
-            break  # the next section ("Validation warnings:")
+_YAML_POSITION = re.compile(r"line \d+, column \d+")
+_FAILURE_SECTION_END = re.compile(r"^(Validation warnings:|NOTE |Validated )")
+
+
+def normalize_validation_failure(text: str, workspace: Path | None = None) -> str:
+    """One comparable failure: relative paths, collapsed whitespace, and no PyYAML line/column positions."""
     if workspace is not None:
-        prefix = str(workspace.resolve()) + "/"
-        lines = [line.replace(prefix, "") for line in lines]
+        prefix = str(workspace.resolve())
+        text = text.replace(prefix + "/", "").replace(prefix, "")
+    text = _YAML_POSITION.sub("", text)
+    return " ".join(text.split())
+
+
+def validation_failures(log: str, workspace: Path | None = None, product: str = "") -> list[str]:
+    """The 'Validation failures:' entries from validate.py output, this product's cache first.
+
+    A failure starts with '- ' and may continue on later lines, as YAML parse errors do.
+    Each entry is normalized so a shifted pre-existing parse error compares equal.
+    """
+    lines: list[str] = []
+    current: list[str] | None = None
+    inside = False
+
+    def flush() -> None:
+        nonlocal current
+        if current is not None:
+            lines.append(normalize_validation_failure(" ".join(current), workspace))
+            current = None
+
+    for line in log.splitlines():
+        stripped = line.strip()
+        if stripped == "Validation failures:":
+            flush()
+            inside = True
+            continue
+        if not inside:
+            continue
+        if _FAILURE_SECTION_END.match(stripped):
+            break
+        if line.startswith("- "):
+            flush()
+            current = [line[2:]]
+        elif current is not None and stripped:
+            current.append(stripped)
+    flush()
     mine = f"{CACHE_ROOT.as_posix()}/{product}/" if product else None
     return sorted(lines, key=lambda line: 0 if mine and mine in line else 1)
+
+
+def failure_mentions_uid(line: str, uid: str) -> bool:
+    """True when the failure names this uid as a whole token, not as a substring of another token."""
+    return re.search(rf"(?<![0-9A-Za-z]){re.escape(uid)}(?![0-9A-Za-z])", line) is not None
 
 
 def run_workspace_validation(workspace: Path) -> tuple[int, str, list[str]]:
@@ -1795,7 +1831,7 @@ def gate_after_receive(workspace: Path, result: Mapping[str, Any], baseline_path
     introduced = sorted(set(after_failures) - before)
     if result.get("action") == "delete":
         released = before_uids - workspace_uids(workspace)
-        introduced = [line for line in introduced if not any(uid in line for uid in released)]
+        introduced = [line for line in introduced if not any(failure_mentions_uid(line, uid) for uid in released)]
     if introduced:
         raise SyncError("this sync introduces validation failures:\n" + "\n".join(f"- {line}" for line in introduced))
     return after_failures

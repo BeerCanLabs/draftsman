@@ -79,6 +79,28 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(outcome["details"], [f".draft/external_sdps/{PRODUCT}/sdp.yaml: Add required field 'name'",
                                               "catalog/other.yaml: a central problem"])
 
+    def test_multiline_validation_failures_keep_later_errors_and_drop_yaml_positions(self) -> None:
+        log = """Validation failures:
+- /ws/catalog/aaa-broken.yaml: failed to parse YAML (while parsing a flow sequence
+  in "/ws/catalog/aaa-broken.yaml", line 1, column 6
+expected ',' or ']', but got ':'
+  in "/ws/catalog/aaa-broken.yaml", line 2, column 4)
+- /ws/.draft/external_sdps/example/modules__postgres/definition.yaml: ERROR definitionVersion must be MAJOR.MINOR.PATCH
+
+Validation warnings:
+- /ws/catalog/x.yaml: a warning that is not a failure
+"""
+        failures = sdp_sync.validation_failures(log, Path("/ws"))
+        self.assertEqual(len(failures), 2)
+        self.assertTrue(any("definitionVersion must be MAJOR.MINOR.PATCH" in item for item in failures))
+        parse = next(item for item in failures if "failed to parse YAML" in item)
+        self.assertIn("expected ',' or ']'", parse)
+        self.assertNotIn("line 1, column 6", parse)
+        shifted = log.replace("line 1, column 6", "line 3, column 6").replace("line 2, column 4", "line 4, column 4")
+        self.assertEqual(failures, sdp_sync.validation_failures(shifted, Path("/ws")))
+        self.assertTrue(sdp_sync.failure_mentions_uid("runsOn must reference a DataStoreService (got '01JEXAMP00-PG01')", "01JEXAMP00-PG01"))
+        self.assertFalse(sdp_sync.failure_mentions_uid("runsOn must reference a DataStoreService (got '01JEXAMP00-PG01X')", "01JEXAMP00-PG01"))
+
     def test_a_failed_publish_is_a_failure(self) -> None:
         outcome = sdp_sync.final_outcome({**ACCEPTED, "publish": {"status": "failed", "message": "gh pr create failed (exit 1)"}}, None, "failure")
         self.assertEqual(outcome["status"], "failed")

@@ -23,7 +23,7 @@
 
 - A synced definition is treated as a service definition because it declares `serviceRole: definition`. Its cache folder is not a service definitions folder.
 - Deleting the last unmerged module or product cache updates the open sync branch, and a later sibling sync does not restore a module the open pull request already deleted.
-- The receiver publishes when a payload adds no new validation failures. It compares failures on the default branch with the open sync pull request cache overlaid against failures after receive. Pre-existing failures do not block. A delete may add dangling references to the released uid; the sync pull request reports those. Publish commits only that repository's cache folder and the regenerated indexes, and fails if any other path changed.
+- The receiver publishes when a payload adds no new validation failures. It compares failures on the default branch with the open sync pull request cache overlaid against failures after receive, including multiline `validate.py` errors. Pre-existing failures do not block. A delete may add dangling references to the released uid; the sync pull request reports those. Publish commits only that repository's cache folder and the regenerated indexes, and fails if any other path changed.
 - `team_ci.py preview` can pack a module registration with `--module-path`.
 
 ### Migration Notes

@@ -786,6 +786,19 @@ class ModuleSyncTests(unittest.TestCase):
         result = receive(payload)
         return result, self._gate_check(workspace, result, baseline)
 
+    def _regenerate_indexes(self, workspace: Path) -> None:
+        output = workspace / "docs/assets/draft-indexes.json"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        generated = subprocess.run(
+            [sys.executable, str(TOOLS / "generate_indexes.py"), "--workspace", str(workspace), "--output", str(output)],
+            capture_output=True, text=True, cwd=str(workspace),
+        )
+        self.assertEqual(generated.returncode, 0, generated.stdout + generated.stderr)
+
+    def _publish_after_indexes(self, workspace: Path, result: sdp_sync.Result) -> dict:
+        self._regenerate_indexes(workspace)
+        return sdp_sync.publish(result.as_json(), "main", sdp_sync.subprocess_runner(workspace), workspace=workspace)
+
     def _branch_files(self, workspace: Path, branch: str) -> str:
         return subprocess.run(
             ["git", "ls-tree", "-r", "--name-only", f"origin/{branch}"],
@@ -900,10 +913,7 @@ class ModuleSyncTests(unittest.TestCase):
             accepted, gated = self._receive_through_gate(self.table, self.pack_module(module_path), self.receive)
             self.assertEqual(accepted.status, "accepted", accepted.message)
             self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
-            self.assertEqual(
-                sdp_sync.publish(accepted.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
-                "published",
-            )
+            self.assertEqual(self._publish_after_indexes(self.table, accepted)["status"], "published")
             self._checkout_main(self.table)
         (self.repo / "modules/postgres/.draft/definition.yaml").unlink()
         deleted, gated = self._receive_through_gate(
@@ -911,10 +921,7 @@ class ModuleSyncTests(unittest.TestCase):
         )
         self.assertEqual(deleted.status, "accepted", deleted.message)
         self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
-        self.assertEqual(
-            sdp_sync.publish(deleted.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
-            "published",
-        )
+        self.assertEqual(self._publish_after_indexes(self.table, deleted)["status"], "published")
         self._checkout_main(self.table)
         changed = yaml.safe_load((self.repo / "modules/load-balancer/.draft/definition.yaml").read_text(encoding="utf-8"))
         changed["definitionVersion"] = "9.9.9"
@@ -923,10 +930,7 @@ class ModuleSyncTests(unittest.TestCase):
         self.assertEqual(sibling.status, "accepted", sibling.message)
         self.assertNotEqual(self._receiver_validate(self.table).returncode, 0, "the consumed delete still leaves dangling references")
         self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
-        self.assertEqual(
-            sdp_sync.publish(sibling.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
-            "published",
-        )
+        self.assertEqual(self._publish_after_indexes(self.table, sibling)["status"], "published")
         stored = subprocess.run(
             ["git", "show", f"origin/{branch}:.draft/external_sdps/example__infra-modules/modules__load-balancer/definition.yaml"],
             check=True, cwd=self.table, capture_output=True, text=True,
@@ -940,10 +944,7 @@ class ModuleSyncTests(unittest.TestCase):
         first, gated = self._receive_through_gate(self.table, self.pack_module("modules/postgres/.draft"), self.receive)
         self.assertEqual(first.status, "accepted", first.message)
         self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
-        self.assertEqual(
-            sdp_sync.publish(first.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
-            "published",
-        )
+        self.assertEqual(self._publish_after_indexes(self.table, first)["status"], "published")
         before = subprocess.run(
             ["git", "show", f"origin/{branch}:.draft/external_sdps/example__infra-modules/modules__postgres/definition.yaml"],
             check=True, cwd=self.table, capture_output=True, text=True,
@@ -972,13 +973,53 @@ class ModuleSyncTests(unittest.TestCase):
         accepted, gated = self._receive_through_gate(self.table, self.pack_module("modules/postgres/.draft"), self.receive)
         self.assertEqual(accepted.status, "accepted", accepted.message)
         self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
-        self.assertEqual(
-            sdp_sync.publish(accepted.as_json(), "main", sdp_sync.subprocess_runner(self.table), workspace=self.table)["status"],
-            "published",
-        )
+        self.assertEqual(self._publish_after_indexes(self.table, accepted)["status"], "published")
         shown = self._branch_files(self.table, branch)
         self.assertIn("modules__postgres/definition.yaml", shown)
         self.assertIn("catalog/engineering/systems/preexisting-broken.yaml", shown)
+        self.assertIn("docs/assets/draft-indexes.json", shown)
+
+    def test_receiver_gate_blocks_a_bad_upsert_when_a_multiline_parse_error_already_exists(self) -> None:
+        branch = "draft-sync/example__infra-modules"
+        broken = self.table / "catalog/aaa-broken.yaml"
+        broken.write_text("foo: [1, 2\nbar: 3\n", encoding="utf-8")
+        self._publish_workspace(self.table, branch)
+        first, gated = self._receive_through_gate(self.table, self.pack_module("modules/postgres/.draft"), self.receive)
+        self.assertEqual(first.status, "accepted", first.message)
+        self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
+        self.assertEqual(self._publish_after_indexes(self.table, first)["status"], "published")
+        before = subprocess.run(
+            ["git", "show", f"origin/{branch}:.draft/external_sdps/example__infra-modules/modules__postgres/definition.yaml"],
+            check=True, cwd=self.table, capture_output=True, text=True,
+        ).stdout
+        self._checkout_main(self.table)
+        invalid = dict(self.definition)
+        invalid["definitionVersion"] = "not-a-version"
+        self.write_module("modules/postgres/.draft/definition.yaml", invalid)
+        accepted, gated = self._receive_through_gate(self.table, self.pack_module("modules/postgres/.draft"), self.receive)
+        self.assertEqual(accepted.status, "accepted", accepted.message)
+        validated = self._receiver_validate(self.table)
+        self.assertIn("definitionVersion must be MAJOR.MINOR.PATCH", validated.stdout + validated.stderr)
+        self.assertNotEqual(gated.returncode, 0, gated.stdout + gated.stderr)
+        self.assertIn("definitionVersion must be MAJOR.MINOR.PATCH", gated.stderr)
+        after = subprocess.run(
+            ["git", "show", f"origin/{branch}:.draft/external_sdps/example__infra-modules/modules__postgres/definition.yaml"],
+            check=True, cwd=self.table, capture_output=True, text=True,
+        ).stdout
+        self.assertEqual(after, before)
+
+    def test_receiver_gate_allows_a_valid_upsert_when_a_parse_error_only_shifts(self) -> None:
+        broken = self.table / "catalog/aaa-broken.yaml"
+        broken.write_text("foo: [1, 2\nbar: 3\n", encoding="utf-8")
+        self._publish_workspace(self.table, "draft-sync/example__infra-modules")
+        baseline = self._gate_baseline(self.table, self.pack_module("modules/postgres/.draft"))
+        broken.write_text("\n\nfoo: [1, 2\nbar: 3\n", encoding="utf-8")
+        accepted = self.receive(self.pack_module("modules/postgres/.draft"))
+        self.assertEqual(accepted.status, "accepted", accepted.message)
+        shifted = self._receiver_validate(self.table)
+        self.assertIn("line 3, column 6", shifted.stdout + shifted.stderr)
+        gated = self._gate_check(self.table, accepted, baseline)
+        self.assertEqual(gated.returncode, 0, gated.stdout + gated.stderr)
 
     def test_overlay_fails_when_the_open_sync_pull_request_cannot_be_listed(self) -> None:
         subprocess.run(["git", "init", "-q", "-b", "main"], check=True, cwd=self.table)
