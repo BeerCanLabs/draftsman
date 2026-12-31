@@ -1057,6 +1057,24 @@ module.main()
             sdp_sync.overlay_open_sync_cache(self.table, REPOSITORY, run)
         self.assertIn("cannot list the open sync pull request", str(caught.exception))
 
+    def test_overlay_list_failure_names_missing_gh_token(self) -> None:
+        subprocess.run(["git", "init", "-q", "-b", "main"], check=True, cwd=self.table)
+
+        def run(args: list[str]) -> subprocess.CompletedProcess[str]:
+            if args[:3] == ["gh", "pr", "list"]:
+                return subprocess.CompletedProcess(args, 1, "", "gh: not logged in")
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        previous = {key: os.environ.pop(key) for key in ("GH_TOKEN", "GITHUB_TOKEN") if key in os.environ}
+        self.addCleanup(os.environ.update, previous)
+        with self.assertRaises(sdp_sync.SyncError) as caught:
+            sdp_sync.overlay_open_sync_cache(self.table, REPOSITORY, run)
+        message = str(caught.exception)
+        self.assertIn("cannot list the open sync pull request", message)
+        self.assertIn("GH_TOKEN and GITHUB_TOKEN are unset", message)
+        self.assertIn("sync_templates.py --workspace .", message)
+        self.assertIn("add GH_TOKEN to the receive step", message)
+
     def test_preview_packs_a_module_registration(self) -> None:
         result = team_ci.preview(
             self.repo, REPOSITORY, self.table, module_path="modules/postgres/.draft", kind="service_definition",

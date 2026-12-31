@@ -1058,10 +1058,14 @@ def overlay_open_sync_cache(workspace: Path, repository: str, run: Runner | None
     listed = run(["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number", "--limit", "1"])
     if listed.returncode != 0:
         detail = (listed.stderr or listed.stdout or "").strip().splitlines()
-        raise SyncError(
-            "cannot list the open sync pull request"
-            + (f": {detail[-1]}" if detail else "")
-        )
+        message = "cannot list the open sync pull request" + (f": {detail[-1]}" if detail else "")
+        if not (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")):
+            message += (
+                ". GH_TOKEN and GITHUB_TOKEN are unset. Refresh the receiver workflow with "
+                "python3 .draft/framework/tools/sync_templates.py --workspace ., or add GH_TOKEN "
+                "to the receive step"
+            )
+        raise SyncError(message)
     try:
         pulls = json.loads(listed.stdout or "[]")
     except ValueError:
