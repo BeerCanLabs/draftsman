@@ -584,7 +584,7 @@ def _digest_sdp_product_substrate(obj: dict, catalog_by_id: dict) -> str:
             seen_hosts.add(runs_on)
             hosts.append(host)
     dumped = yaml.safe_dump(
-        {"object": obj, "components": components, "runsOn": hosts},
+        _without_loader_fields({"object": obj, "components": components, "runsOn": hosts}),
         sort_keys=True,
         allow_unicode=True,
     )
@@ -954,7 +954,7 @@ def sdp_dependent_objects(sdp: dict[str, Any], catalog_by_id: dict[str, dict[str
 def _digest_sdp_with_dependents(obj: dict, catalog_by_id: dict) -> str:
     # The gate is ratcheted on the pattern and the objects it depends on: a change to any of them re-arms it.
     dumped = yaml.safe_dump(
-        {"object": obj, "dependents": sdp_dependent_objects(obj, catalog_by_id)},
+        _without_loader_fields({"object": obj, "dependents": sdp_dependent_objects(obj, catalog_by_id)}),
         sort_keys=True,
         allow_unicode=True,
     )
@@ -966,8 +966,17 @@ register_ratchet_rule(
 )
 
 
+def _without_loader_fields(value: Any) -> Any:
+    """Drop loader metadata such as _source so ratchet hashes stay catalog content."""
+    if isinstance(value, dict):
+        return {key: _without_loader_fields(item) for key, item in value.items() if not str(key).startswith("_")}
+    if isinstance(value, list):
+        return [_without_loader_fields(item) for item in value]
+    return value
+
+
 def object_hash(obj: dict[str, Any]) -> str:
-    dumped = yaml.safe_dump(obj, sort_keys=True, allow_unicode=True)
+    dumped = yaml.safe_dump(_without_loader_fields(obj), sort_keys=True, allow_unicode=True)
     return hashlib.sha256(dumped.encode("utf-8")).hexdigest()
 
 
@@ -5954,11 +5963,11 @@ def main(argv: list[str] | None = None) -> int:
     objects = apply_object_patches(objects, failures)
     structural_failures.extend(failures[before_patches:])
 
-    catalog_by_id = {
-        obj["uid"]: obj
-        for obj in objects.values()
-        if isinstance(obj, dict) and is_non_empty(obj.get("uid"))
-    }
+    catalog_by_id = {}
+    for path, obj in objects.items():
+        if isinstance(obj, dict) and is_non_empty(obj.get("uid")):
+            obj["_source"] = str(_source_path(path))
+            catalog_by_id[obj["uid"]] = obj
     
     from uid_utils import derive_inline_relationships
     derived = derive_inline_relationships(catalog_by_id)

@@ -197,6 +197,97 @@ class ProductHostedOnTests(unittest.TestCase):
         self.assertGreater(vm_at, 0)
         self.assertGreater(substrate_at, 0)
 
+    def _drop_service_role(self, path: Path) -> dict:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data.pop("serviceRole", None)
+        path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        return data
+
+    def test_omitted_service_role_keeps_location_defined_pins(self) -> None:
+        postgres_path = self.workspace / "catalog" / "shared-services" / "data-store-services" / "data-store-service-postgresql-database.yaml"
+        self._drop_service_role(postgres_path)
+        host_path = self.workspace / "catalog" / "shared-services" / "hosts" / "host-example-container.yaml"
+        self._drop_service_role(host_path)
+        result = run_validate(self.workspace)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("does not consume PostgreSQL Database", result.stdout)
+        self.assertNotIn("does not consume Example container host", result.stdout)
+
+        orders = Path(self._tmp.name) / "orders-location.html"
+        orders_run = subprocess.run(
+            [sys.executable, str(DIAGRAM), "--workspace", str(self.workspace), "--sdp", "01JEXAMP00-SD01", "--output", str(orders)],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        self.assertEqual(orders_run.returncode, 0, orders_run.stderr)
+        orders_text = orders.read_text(encoding="utf-8")
+        self.assertRegex(orders_text, r'<a class="hosted-on" href="[^"]+">\s*<text class="gl hosted-on-line"[^>]*>hosted on PostgreSQL Database</text>')
+        self.assertIn("Host kind: container", orders_text)
+        self.assertIn("PostgreSQL engine: standby", orders_text)
+
+        storefront = Path(self._tmp.name) / "storefront-location.html"
+        storefront_run = subprocess.run(
+            [sys.executable, str(DIAGRAM), "--workspace", str(self.workspace), "--sdp", "01JEXAMP00-SD03", "--output", str(storefront)],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        self.assertEqual(storefront_run.returncode, 0, storefront_run.stderr)
+        storefront_text = storefront.read_text(encoding="utf-8")
+        self.assertRegex(storefront_text, r'<a class="hosted-on" href="[^"]+">\s*<text class="gc hosted-on-line"[^>]*>hosted on Example container host</text>')
+
+    def test_omitted_service_role_vm_host_draws_nested_container(self) -> None:
+        host_path = self.workspace / "catalog" / "shared-services" / "hosts" / "host-example-vm.yaml"
+        host_path.write_text(
+            yaml.safe_dump(
+                {
+                    "schemaVersion": "1.0",
+                    "uid": "01JEXAMP00-HS02",
+                    "type": "host",
+                    "name": "Example VM host",
+                    "catalogStatus": "incomplete",
+                    "lifecycleStatus": "candidate",
+                    "definitionVersion": "1.0.0",
+                    "setups": [{"id": "standard", "name": "standard", "description": "One VM setup"}],
+                    "deploymentPattern": {
+                        "hostKind": "virtual_machine",
+                        "networkZones": [{"id": "ops", "name": "Operations"}],
+                        "serviceGroups": [{"name": "runtime", "members": []}],
+                    },
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        component_path = self.workspace / "catalog" / "engineering" / "product-components" / "product-component-storefront.yaml"
+        component = yaml.safe_load(component_path.read_text(encoding="utf-8"))
+        component["runsOn"] = "01JEXAMP00-HS02"
+        component_path.write_text(yaml.safe_dump(component, sort_keys=False), encoding="utf-8")
+        storefront_path = self.workspace / "catalog" / "engineering" / "software-deployment-patterns" / "sdp-storefront.yaml"
+        storefront = yaml.safe_load(storefront_path.read_text(encoding="utf-8"))
+        storefront["serviceUses"].append({"definition": "01JEXAMP00-HS02", "version": "1.0.0", "setup": "standard"})
+        storefront_path.write_text(yaml.safe_dump(storefront, sort_keys=False), encoding="utf-8")
+        result = run_validate(self.workspace)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("does not consume Example VM host", result.stdout)
+        output = Path(self._tmp.name) / "storefront-vm-location.html"
+        diagram = subprocess.run(
+            [sys.executable, str(DIAGRAM), "--workspace", str(self.workspace), "--sdp", "01JEXAMP00-SD03", "--output", str(output)],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        self.assertEqual(diagram.returncode, 0, diagram.stderr)
+        text = output.read_text(encoding="utf-8")
+        self.assertRegex(text, r'<a class="hosted-on" href="[^"]+">\s*<text class="gl hosted-on-line"[^>]*>hosted on Example VM host</text>')
+        self.assertIn("Host kind: virtual machine", text)
+        self.assertIn("Operations", text)
+        storefront_at = text.find(">Storefront</text>")
+        host_at = text.find("Host kind: virtual machine")
+        self.assertGreater(storefront_at, 0)
+        self.assertGreater(host_at, storefront_at)
+
     def test_standalone_diagram_page_links_to_catalog(self) -> None:
         site = Path(self._tmp.name) / "site" / "index.html"
         browser_payload(FIXTURE, site)

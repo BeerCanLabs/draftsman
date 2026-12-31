@@ -60,6 +60,39 @@ import exposure  # noqa: E402
 
 E = html.escape
 
+
+def _workspace_context(
+    catalog: dict[str, dict[str, Any]],
+    workspace_root: Path | None,
+    workspace_config: dict[str, Any] | None,
+) -> tuple[Path | None, dict[str, Any]]:
+    """Workspace root and config for effective_service_role, inferred from recorded source paths when needed."""
+    root = workspace_root
+    if root is None:
+        for obj in catalog.values():
+            source = obj.get("_source")
+            if not source:
+                continue
+            path = Path(str(source))
+            for parent in (path.parent, *path.parents):
+                if (parent / ".draft" / "workspace.yaml").is_file() or (parent / "catalog").is_dir():
+                    root = parent
+                    break
+            if root is not None:
+                break
+    config = dict(workspace_config or {})
+    if not config and root is not None:
+        config_path = root / ".draft" / "workspace.yaml"
+        if config_path.is_file():
+            try:
+                loaded = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+            except Exception:
+                loaded = {}
+            if isinstance(loaded, dict):
+                config = loaded
+    return root, config
+
+
 # --------------------------------------------------------------------------- model
 def sdps(catalog: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     found = [o for o in catalog.values() if o.get("type") == "software_deployment_pattern"]
@@ -463,10 +496,18 @@ class Model:
     and never become edges or relationship rows (D31).
     """
 
-    def __init__(self, catalog: dict[str, dict[str, Any]], sdp: dict[str, Any], placed_only: bool):
+    def __init__(
+        self,
+        catalog: dict[str, dict[str, Any]],
+        sdp: dict[str, Any],
+        placed_only: bool,
+        workspace_root: Path | None = None,
+        workspace_config: dict[str, Any] | None = None,
+    ):
         self.catalog = catalog
         self.sdp = sdp
         self.placed_only = placed_only
+        self.workspace_root, self.workspace_config = _workspace_context(catalog, workspace_root, workspace_config)
         self.warnings: list[str] = []  # in discovery order; de-duplicated and sorted by the page (S4)
         self.placement: dict[str, dict[str, str]] = {}  # first placement of each uid, in document order
         self.groups: list[dict[str, Any]] = []
@@ -1213,7 +1254,13 @@ class Model:
         for chain_uid in getattr(self, "device_ref", {}).values():
             uids.add(chain_uid)
         for uid in uids:
-            content = product_hosted_on.consumer_diagram_content(self.sdp, self.catalog, uid)
+            content = product_hosted_on.consumer_diagram_content(
+                self.sdp,
+                self.catalog,
+                uid,
+                workspace_config=self.workspace_config,
+                workspace_root=self.workspace_root,
+            )
             if not content:
                 continue
             self.consumer_diagram[uid] = content
@@ -1249,7 +1296,17 @@ class Model:
             import deployment_pattern
         except ImportError:
             from framework.tools import deployment_pattern
-        if not deployment_pattern.is_definition_object(self.catalog[runs_on]):
+        target = self.catalog[runs_on]
+        if (
+            target.get("type") not in deployment_pattern.PATTERN_FIELD_TYPES
+            or deployment_pattern.effective_service_role(
+                target,
+                deployment_pattern.object_source_path(target),
+                self.workspace_config,
+                self.workspace_root,
+            )
+            != "definition"
+        ):
             return None
         return runs_on
 

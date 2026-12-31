@@ -50,25 +50,6 @@ def versions_equal(left: Any, right: Any) -> bool:
     )
 
 
-def is_definition(
-    obj: dict[str, Any] | None,
-    *,
-    workspace_config: dict[str, Any] | None = None,
-    workspace_root: Path | None = None,
-) -> bool:
-    if not isinstance(obj, dict):
-        return False
-    if obj.get("type") not in deployment_pattern.DEFINITION_TYPES and obj.get("type") != "ai_gateway":
-        return False
-    path = Path(str(obj["_source"])) if obj.get("_source") else None
-    return deployment_pattern.resolved_service_role(
-        obj,
-        path=path,
-        workspace_config=workspace_config,
-        workspace_root=workspace_root,
-    ) == "definition"
-
-
 def placed_components(sdp: dict[str, Any], catalog: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     placed: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -99,7 +80,17 @@ def consumption_links(
 
     def add(uid: str, label: str) -> None:
         target = catalog.get(uid)
-        if not is_definition(target, workspace_config=workspace_config, workspace_root=workspace_root):
+        if (
+            not isinstance(target, dict)
+            or target.get("type") not in deployment_pattern.PATTERN_FIELD_TYPES
+            or deployment_pattern.effective_service_role(
+                target,
+                deployment_pattern.object_source_path(target),
+                workspace_config,
+                workspace_root,
+            )
+            != "definition"
+        ):
             return
         bucket = links.setdefault(uid, [])
         if label not in bucket:
@@ -292,7 +283,17 @@ def validate_service_uses(
                 f"{path}: ERROR serviceUses[{index}]: {product_name} does not consume {name} ({definition_uid})"
             )
             continue
-        if not is_definition(definition, workspace_config=workspace_config, workspace_root=workspace_root):
+        if (
+            not isinstance(definition, dict)
+            or definition.get("type") not in deployment_pattern.PATTERN_FIELD_TYPES
+            or deployment_pattern.effective_service_role(
+                definition,
+                deployment_pattern.object_source_path(definition),
+                workspace_config,
+                workspace_root,
+            )
+            != "definition"
+        ):
             failures.append(
                 f"{path}: ERROR serviceUses[{index}]: {product_name} does not consume {name} ({definition_uid})"
             )
@@ -1080,10 +1081,13 @@ def consumer_diagram_content(
     sdp: dict[str, Any],
     catalog: dict[str, dict[str, Any]],
     definition_uid: str,
+    *,
+    workspace_config: dict[str, Any] | None = None,
+    workspace_root: Path | None = None,
 ) -> dict[str, Any] | None:
     """Hosted-on link and pattern lines for one consumed definition in a product diagram."""
     definition = catalog.get(definition_uid)
-    consumed = consumption_links(sdp, catalog)
+    consumed = consumption_links(sdp, catalog, workspace_config=workspace_config, workspace_root=workspace_root)
     if definition_uid not in consumed or not isinstance(definition, dict):
         return None
     pin = pin_for(sdp, definition_uid)
