@@ -43,3 +43,14 @@ The definition page in the generated browser shows the base pattern, the
 definition's Requirements satisfied table, one panel per setup, and the
 changelog. `generate_diagram.py --definition NAME` writes the base pattern and
 one diagram per setup.
+
+A product pins a consumed definition with `serviceUses` (`definition`, optional
+`version`, optional `setup`). The product page shows `hosted on <definition>`
+as a link to the pinned setup, draws that setup's pattern, and lists applicable
+requirements as `Met by itself`, `Met by <definition> <version>, <setup>`, or
+`Gap`. A placed product component whose `runsOn` names a definition other than
+the group substrate is drawn inside that definition's container in the
+deployment diagram, with the same hosted-on link. A requirement is met by the service only when the product's
+`requirementImplementations` evidence uses a mechanism the requirement allows
+and references the consumed definition, and the pinned setup provides the
+requirement's capability. Gaps are displayed only.

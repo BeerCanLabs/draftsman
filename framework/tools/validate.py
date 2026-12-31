@@ -22,6 +22,7 @@ from protocol_families import family
 from exposure import EDGE_SLOTS as EXPOSURE_EDGE_SLOTS
 import registration_policy
 import deployment_pattern
+import product_hosted_on
 try:
     from domain_layout import (
         DOMAIN_LABEL_KEYS,
@@ -583,7 +584,7 @@ def _digest_sdp_product_substrate(obj: dict, catalog_by_id: dict) -> str:
             seen_hosts.add(runs_on)
             hosts.append(host)
     dumped = yaml.safe_dump(
-        {"object": obj, "components": components, "runsOn": hosts},
+        _without_loader_fields({"object": obj, "components": components, "runsOn": hosts}),
         sort_keys=True,
         allow_unicode=True,
     )
@@ -953,7 +954,7 @@ def sdp_dependent_objects(sdp: dict[str, Any], catalog_by_id: dict[str, dict[str
 def _digest_sdp_with_dependents(obj: dict, catalog_by_id: dict) -> str:
     # The gate is ratcheted on the pattern and the objects it depends on: a change to any of them re-arms it.
     dumped = yaml.safe_dump(
-        {"object": obj, "dependents": sdp_dependent_objects(obj, catalog_by_id)},
+        _without_loader_fields({"object": obj, "dependents": sdp_dependent_objects(obj, catalog_by_id)}),
         sort_keys=True,
         allow_unicode=True,
     )
@@ -965,8 +966,17 @@ register_ratchet_rule(
 )
 
 
+def _without_loader_fields(value: Any) -> Any:
+    """Drop loader metadata such as _source so ratchet hashes stay catalog content."""
+    if isinstance(value, dict):
+        return {key: _without_loader_fields(item) for key, item in value.items() if not str(key).startswith("_")}
+    if isinstance(value, list):
+        return [_without_loader_fields(item) for item in value]
+    return value
+
+
 def object_hash(obj: dict[str, Any]) -> str:
-    dumped = yaml.safe_dump(obj, sort_keys=True, allow_unicode=True)
+    dumped = yaml.safe_dump(_without_loader_fields(obj), sort_keys=True, allow_unicode=True)
     return hashlib.sha256(dumped.encode("utf-8")).hexdigest()
 
 
@@ -4696,7 +4706,11 @@ def implementation_resolves(
     if mechanism == "relationship":
         return find_relationship_for_implementation(obj, implementation, catalog_by_id)
     if mechanism == "deploymentConfiguration":
-        return find_deployment_configuration(obj, implementation)
+        if find_deployment_configuration(obj, implementation):
+            return True
+        ref = implementation.get("ref")
+        target = catalog_by_id.get(str(ref)) if is_non_empty(ref) else None
+        return bool(target and target.get("type") in {"runtime_service", "data_store_service", "network_service", "host", "ai_gateway"})
     if mechanism == "technologyComponent":
         return find_technology_component_reference(obj, implementation, catalog_by_id)
     if mechanism == "technologyComponentConfiguration":
@@ -5851,35 +5865,6 @@ def migrate_legacy_framework_source(workspace_root: Path) -> list[Path]:
 DEPRECATED_DEFINITION_STATUSES = {"deprecated", "retired"}
 
 
-def _uid_list(value: Any) -> list[str]:
-    if value in (None, "", "none"):
-        return []
-    if isinstance(value, list):
-        return [str(item) for item in value if item not in (None, "", "none")]
-    return [str(value)]
-
-
-def consumed_definition_uids(
-    sdp: dict[str, Any],
-    catalog_by_id: dict[str, dict[str, Any]],
-) -> set[str]:
-    """Definitions a product consumes through substrate, runsOn, or exposedThrough."""
-    consumed: set[str] = set()
-    for group in sdp.get("serviceGroups") or []:
-        if not isinstance(group, dict):
-            continue
-        consumed.update(_uid_list(group.get("substrate")))
-        consumed.update(_uid_list(group.get("exposedThrough")))
-        for entry in group.get("deployableObjects") or []:
-            ref = entry.get("ref") if isinstance(entry, dict) else entry
-            if not is_non_empty(ref):
-                continue
-            component = catalog_by_id.get(str(ref))
-            if isinstance(component, dict) and is_non_empty(component.get("runsOn")):
-                consumed.add(str(component.get("runsOn")))
-    return consumed
-
-
 def validate_technology_identity(
     objects: dict[Path, dict[str, Any]],
     catalog_by_id: dict[str, dict[str, Any]],
@@ -5894,31 +5879,14 @@ def validate_technology_identity(
         if not isinstance(obj, dict) or obj.get("type") != "software_deployment_pattern":
             continue
         product_name = str(obj.get("name") or obj.get("uid") or "product")
-        consumed = consumed_definition_uids(obj, catalog_by_id)
-        service_uses = obj.get("serviceUses")
-        if service_uses is None:
-            service_uses = []
-        if service_uses and not isinstance(service_uses, list):
-            failures.append(f"{path}: Change field 'serviceUses' to a list")
-            service_uses = []
-        for index, entry in enumerate(service_uses):
-            if not isinstance(entry, dict):
-                failures.append(f"{path}: ERROR serviceUses[{index}]: Change serviceUses entry to a mapping")
-                continue
-            definition_uid = entry.get("definition")
-            if not is_non_empty(definition_uid):
-                failures.append(f"{path}: ERROR serviceUses[{index}]: Add definition")
-                continue
-            definition_uid = str(definition_uid)
-            definition = catalog_by_id.get(definition_uid)
-            definition_name = (
-                str(definition.get("name") or definition_uid) if isinstance(definition, dict) else definition_uid
+        consumed = set(
+            product_hosted_on.consumption_links(
+                obj,
+                catalog_by_id,
+                workspace_config=workspace_config,
+                workspace_root=workspace_root,
             )
-            if definition_uid not in consumed:
-                failures.append(
-                    f"{path}: ERROR serviceUses[{index}]: {product_name} does not consume "
-                    f"{definition_name} ({definition_uid})"
-                )
+        )
 
         warned: set[str] = set()
         for definition_uid in sorted(consumed):
@@ -5995,11 +5963,11 @@ def main(argv: list[str] | None = None) -> int:
     objects = apply_object_patches(objects, failures)
     structural_failures.extend(failures[before_patches:])
 
-    catalog_by_id = {
-        obj["uid"]: obj
-        for obj in objects.values()
-        if isinstance(obj, dict) and is_non_empty(obj.get("uid"))
-    }
+    catalog_by_id = {}
+    for path, obj in objects.items():
+        if isinstance(obj, dict) and is_non_empty(obj.get("uid")):
+            obj["_source"] = str(_source_path(path))
+            catalog_by_id[obj["uid"]] = obj
     
     from uid_utils import derive_inline_relationships
     derived = derive_inline_relationships(catalog_by_id)
@@ -6190,6 +6158,14 @@ def main(argv: list[str] | None = None) -> int:
                 require_active_group_disposition,
             )
             validate_service_group_refs(obj, path, decision_record_ids, catalog_by_id, failures, warnings=warnings)
+            product_hosted_on.validate_service_uses(
+                obj,
+                path,
+                catalog_by_id,
+                failures,
+                workspace_config=exposure_role_context.get("workspace_config") or {},
+                workspace_root=workspace_root,
+            )
         elif obj.get("type") == "product_registration":
             validate_product_registration(obj, path, business_taxonomy, failures, warnings, registration_rules)
 

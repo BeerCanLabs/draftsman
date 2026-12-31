@@ -90,6 +90,7 @@ def load_catalog(workspace_root: Path) -> dict[str, dict[str, Any]]:
                     docs = list(yaml.safe_load_all(handle))
                 for doc in docs:
                     if isinstance(doc, dict) and doc.get("uid") and doc.get("type"):
+                        doc["_source"] = str(path)
                         catalog[str(doc["uid"])] = doc
             except Exception:
                 pass

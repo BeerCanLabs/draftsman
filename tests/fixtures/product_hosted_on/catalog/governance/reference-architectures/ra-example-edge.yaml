@@ -1,0 +1,16 @@
+schemaVersion: "1.0"
+uid: 01JEXAMP00-RA01
+type: reference_architecture
+name: Example Edge Pattern
+catalogStatus: incomplete
+lifecycleStatus: candidate
+patternType: edge
+applicableDefinitionChecklist:
+  - A load balancer fronts the application.
+serviceGroups:
+  - name: edge
+    deployableObjects:
+      - slot: load-balancer
+        objectType: network_service
+        fills: 01JEXAMP00-NS01
+        diagramTier: presentation

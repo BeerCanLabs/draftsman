@@ -2,17 +2,18 @@
 
 ### Compatibility Impact
 
-- Backward compatible. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. Service definitions may omit `lifecycleStatus`. Optional `serviceUses` on a product pattern is checked only when present. No forced migration.
+- Backward compatible. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. Service definitions may omit `lifecycleStatus`. A v1.29.0 product file without `serviceUses` validates unchanged. Optional `serviceUses` is checked only when present. No forced migration.
 
 ### Added
 
 - Optional `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` on runtime, data store, network, and host definitions.
+- Optional `serviceUses` on a software deployment pattern pins a consumed definition's version and setup. The product page shows hosted-on links, the pinned setup pattern, requirement marks, and a Services used table.
 - Setup `requirementImplementations` record the requirements each named setup satisfies, using the existing requirement evidence mechanisms.
 - The definition page shows the cloud-neutral pattern, Requirements satisfied tables, setup panels, version, and changelog. `generate_diagram.py --definition` writes the base pattern and one diagram per setup.
 - Technology identity rule: each technology release is its own service definition with its own `uid`, `productName`, `productVersion`, and `definitionVersion` history.
 - Technology Standards implementation rows show Kind and lifecycle status with its meaning. When a service definition's own status differs, the Status cell adds that definition status.
 - Validation warning when a product uses a definition whose own `lifecycleStatus` is `deprecated` or `retired`. The product still validates.
-- Validation error when `serviceUses` names a definition the product no longer consumes after a technology-release move.
+- One `serviceUses` validator checks unknown keys, duplicate definitions, version and setup pins, and that the named definition is consumed through `substrate`, `runsOn`, `exposedThrough`, or an inherited reference-architecture edge.
 - Validation error when `definitionVersion` is not `MAJOR.MINOR.PATCH` with an optional leading `v`.
 - Capability implementations may reference a host service definition.
 - [Technology Identity](framework/docs/technology-identity.md) and authoring-skill guidance that technology releases are separate definitions.
@@ -34,10 +35,13 @@
 - Whether an object is a definition is decided in one place: declared `serviceRole`, then workspace definition folders, then the default `shared-services` and `service-definitions` folders.
 - Technology Standards now shows service-definition implementations with their own Kind and status meaning, so two releases of one technology are readable as separate acceptable-use rows.
 - The generated Technology Standards index keeps each capability's declared implementation order, so SQL Server 2019 stays ahead of SQL Server 2016 when that is how the capability lists them.
+- Product deployment diagrams link the whole `hosted on` line, draw the consuming component before the pinned pattern, and show that line on substrate and edge-device boxes. A pin with a version and no setup draws that stored version's pattern.
+- A placed product component whose `runsOn` names a definition other than the group substrate is drawn inside that definition's container, with the hosted-on link and pinned pattern. Standalone `diagrams/` pages link those lines to the catalog browser.
+- Catalog loaders record each object's source path, so a definition that omits `serviceRole` and lives in `catalog/shared-services/` is still treated as a definition by validation and by the deployment diagram.
 
 ### Migration Notes
 
-- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition. Existing definitions without those fields continue to validate.
+- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition and add `serviceUses` on a product to pin a consumed definition version and setup. Existing definitions without those fields continue to validate.
 
 ## 1.29.0 - 2026-12-30
 
