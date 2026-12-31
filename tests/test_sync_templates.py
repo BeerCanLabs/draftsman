@@ -57,9 +57,14 @@ class SyncTemplatesTests(unittest.TestCase):
         self.assertEqual(publish["env"]["VALIDATE_WORKFLOW"], CUSTOM)
         self.assertIn(f'--validate-workflow "${{VALIDATE_WORKFLOW:-{CUSTOM}}}"', merge_step["run"])
         self.assertIn(f'--validate-workflow "${{VALIDATE_WORKFLOW:-{CUSTOM}}}"', publish["run"])
-        _, validate_doc = self.rendered("drafting-table-validate.yml.tmpl")
+        validate_text, validate_doc = self.rendered("drafting-table-validate.yml.tmpl")
         self.assertEqual(validate_doc["name"], CUSTOM)
         self.assertIn("validate", validate_doc["jobs"])  # ruleset A's required check
+        drift = step(validate_doc, "Warn about handed-over definition drift")
+        self.assertEqual(drift["env"]["PULL_REQUEST_BASE"], "${{ github.event.pull_request.base.sha }}")
+        self.assertIn("HEAD~1", drift["run"])
+        self.assertIn("handover-drift skipped: no pull request base and no HEAD~1", drift["run"])
+        self.assertIn("workflow_dispatch", validate_text)
         for text in (merge_text, receiver_text):
             # Comments may still mention the framework's own name; no setting may.
             settings = [line for line in text.splitlines() if not line.lstrip().startswith("#")]

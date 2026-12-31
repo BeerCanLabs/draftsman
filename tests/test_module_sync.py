@@ -794,6 +794,29 @@ class ModuleSyncTests(unittest.TestCase):
             capture_output=True, text=True, cwd=str(workspace),
         )
         self.assertEqual(generated.returncode, 0, generated.stdout + generated.stderr)
+        ai_output = workspace / ".draft" / "AI_INDEX.md"
+        ai_output.parent.mkdir(parents=True, exist_ok=True)
+        retarget = """
+import importlib.util
+import sys
+from pathlib import Path
+script, repo_root, framework_root, output = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("draft_generate_ai_index_retarget", script)
+module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+module.REPO_ROOT = Path(repo_root)
+module.FRAMEWORK_ROOT = Path(framework_root)
+module.OUTPUT_PATH = Path(output)
+module.main()
+"""
+        ai_generated = subprocess.run(
+            [sys.executable, "-c", retarget,
+             str(TOOLS / "generate_ai_index.py"), str(workspace), str(ROOT / "framework"), str(ai_output)],
+            capture_output=True, text=True, cwd=str(workspace),
+        )
+        self.assertEqual(ai_generated.returncode, 0, ai_generated.stdout + ai_generated.stderr)
+        self.assertTrue(ai_output.is_file())
 
     def _publish_after_indexes(self, workspace: Path, result: sdp_sync.Result) -> dict:
         self._regenerate_indexes(workspace)
@@ -978,6 +1001,7 @@ class ModuleSyncTests(unittest.TestCase):
         self.assertIn("modules__postgres/definition.yaml", shown)
         self.assertIn("catalog/engineering/systems/preexisting-broken.yaml", shown)
         self.assertIn("docs/assets/draft-indexes.json", shown)
+        self.assertIn(".draft/AI_INDEX.md", shown)
 
     def test_receiver_gate_blocks_a_bad_upsert_when_a_multiline_parse_error_already_exists(self) -> None:
         branch = "draft-sync/example__infra-modules"

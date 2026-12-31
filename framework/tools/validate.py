@@ -310,6 +310,13 @@ SHARED_SERVICES_ALIAS_NOTE = "NOTE shared-services is an alias for service defin
 # Every check receives a context dict built by collect_ratchet_violations:
 # {"workspace_root": Path | None, "workspace_config": dict, "paths": {uid: Path}}.
 # Rules need the file location of an object (D51).
+_IMPLEMENTATION_CONTEXT: dict[str, Any] = {
+    "workspace_root": None,
+    "workspace_config": {},
+    "requirement_groups": {},
+    "active_group_ids": set(),
+    "require_disposition": False,
+}
 
 
 def _source_path(path: Path) -> Path:
@@ -2504,7 +2511,7 @@ def validate_requirement(
         if (
             status == "satisfied"
             and mechanism in valid_answer_types
-            and implementation_resolves(obj, implementation, catalog_by_id)
+            and implementation_resolves(obj, implementation, catalog_by_id, requirement=requirement)
             and not field_implementation_excluded(obj, implementation, requirement)
             and not decision_implementation_uncommitted(obj, implementation, requirement, catalog_by_id)
         ):
@@ -4193,15 +4200,6 @@ def validate_handover_records(
     failures: list[str],
 ) -> None:
     """Handover uid uniqueness, central identity, kind match, and cached-uid match."""
-    workspace_config = {}
-    config_path = workspace_root / ".draft" / "workspace.yaml"
-    if config_path.is_file():
-        try:
-            loaded = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-            if isinstance(loaded, dict):
-                workspace_config = loaded
-        except Exception:  # noqa: BLE001
-            workspace_config = {}
     seen: dict[str, Path] = {}
     registrations: list[tuple[Path, dict[str, Any]]] = []
     for path, obj in objects.items():
@@ -4252,7 +4250,28 @@ def validate_handover_records(
                 failures.append(
                     f"{path}: handover uid {uid} is not a service definition"
                 )
-        _ = workspace_config
+
+
+_DANGLING_REMOVED_UID_MARKERS = (
+    "unknown",
+    "must reference",
+    "does not consume",
+    "references",
+    "pins version",
+    "pins setup",
+    "not a setup",
+    "no definitionversion",
+)
+
+
+def _failure_is_dangling_removed_uid(item: str, uid: str) -> bool:
+    """True when the failure is a dangling reference to the removed uid, not a path that merely contains it."""
+    _source, separator, message = item.partition(":")
+    text = message if separator else item
+    if re.search(rf"(?<![0-9A-Za-z]){re.escape(uid)}(?![0-9A-Za-z])", text) is None:
+        return False
+    lowered = text.lower()
+    return any(marker in lowered for marker in _DANGLING_REMOVED_UID_MARKERS)
 
 
 def rewrite_removed_uid_failures(workspace_root: Path, failures: list[str]) -> None:
@@ -4263,14 +4282,12 @@ def rewrite_removed_uid_failures(workspace_root: Path, failures: list[str]) -> N
     for item in failures:
         replaced = item
         for uid, name in removed.items():
-            if re.search(rf"(?<![0-9A-Za-z]){re.escape(uid)}(?![0-9A-Za-z])", item):
+            if _failure_is_dangling_removed_uid(item, uid):
                 source = item.split(":", 1)[0]
                 replaced = f"{source}: {module_sync.REMOVED_BY_OWNER.format(uid=uid, name=name)}"
                 break
         rewritten.append(replaced)
     failures[:] = rewritten
-    # Also report references that other checks phrase differently.
-    # The rewrite above covers the unknown-object messages validate.py already emits.
 
 
 def module_cache_uid_owners(workspace_root: Path) -> dict[str, str]:
@@ -4897,10 +4914,100 @@ def find_technology_component_configuration(obj: dict[str, Any], implementation:
     return False
 
 
+def _sdp_for_requirement_object(
+    obj: dict[str, Any],
+    catalog_by_id: dict[str, dict[str, Any]],
+) -> dict[str, Any] | None:
+    if obj.get("type") == "software_deployment_pattern":
+        return obj
+    uid = str(obj.get("uid") or "")
+    if not uid:
+        return None
+    for candidate in catalog_by_id.values():
+        if not isinstance(candidate, dict) or candidate.get("type") != "software_deployment_pattern":
+            continue
+        for group in candidate.get("serviceGroups") or []:
+            if not isinstance(group, dict):
+                continue
+            for entry in group.get("deployableObjects") or []:
+                if isinstance(entry, dict) and str(entry.get("ref") or "") == uid:
+                    return candidate
+    return None
+
+
+def _deployment_configuration_definition_ref_resolves(
+    obj: dict[str, Any],
+    implementation: dict[str, Any],
+    catalog_by_id: dict[str, dict[str, Any]],
+    requirement: dict[str, Any] | None,
+) -> bool:
+    """A product may cite a consumed definition only when the pinned setup provides the capability."""
+    ref = implementation.get("ref")
+    if not is_non_empty(ref):
+        return False
+    target = catalog_by_id.get(str(ref))
+    if not isinstance(target, dict) or target.get("type") not in deployment_pattern.PATTERN_FIELD_TYPES:
+        return False
+    workspace_config = _IMPLEMENTATION_CONTEXT.get("workspace_config") or {}
+    workspace_root = _IMPLEMENTATION_CONTEXT.get("workspace_root")
+    if deployment_pattern.effective_service_role(
+        target,
+        deployment_pattern.object_source_path(target),
+        workspace_config,
+        workspace_root,
+    ) != "definition":
+        return False
+    sdp = _sdp_for_requirement_object(obj, catalog_by_id)
+    if sdp is None:
+        return False
+    consumed = set(
+        product_hosted_on.consumption_links(
+            sdp,
+            catalog_by_id,
+            workspace_config=workspace_config,
+            workspace_root=workspace_root,
+        )
+    )
+    if str(ref) not in consumed:
+        return False
+    capability = ""
+    criteria = implementation.get("criteria") if isinstance(implementation.get("criteria"), dict) else {}
+    if is_non_empty(criteria.get("capability") or criteria.get("concern")):
+        capability = str(criteria.get("capability") or criteria.get("concern"))
+    elif requirement and is_non_empty(requirement.get("relatedCapability")):
+        capability = str(requirement.get("relatedCapability"))
+    if not capability:
+        return False
+    pin = next(
+        (
+            entry
+            for entry in sdp.get("serviceUses") or []
+            if isinstance(entry, dict) and str(entry.get("definition") or "") == str(ref)
+        ),
+        None,
+    )
+    if pin is None or not product_hosted_on.pin_is_valid(sdp, target, pin, consumed):
+        return False
+    version = pin.get("version") if is_non_empty(pin.get("version")) else target.get("definitionVersion")
+    snapshot = product_hosted_on.version_snapshot(target, version)
+    setup_id = str(pin.get("setup") or "")
+    rows = product_hosted_on.effective_rows_for_pin(
+        target,
+        snapshot,
+        setup_id,
+        catalog_by_id,
+        _IMPLEMENTATION_CONTEXT.get("requirement_groups") or {},
+        set(_IMPLEMENTATION_CONTEXT.get("active_group_ids") or []),
+        bool(_IMPLEMENTATION_CONTEXT.get("require_disposition")),
+    )
+    return product_hosted_on.setup_provides_capability(rows, capability)
+
+
 def implementation_resolves(
     obj: dict[str, Any],
     implementation: dict[str, Any],
     catalog_by_id: dict[str, dict[str, Any]],
+    requirement: dict[str, Any] | None = None,
 ) -> bool:
     mechanism = implementation.get("mechanism")
     if mechanism == "field":
@@ -4914,9 +5021,9 @@ def implementation_resolves(
     if mechanism == "deploymentConfiguration":
         if find_deployment_configuration(obj, implementation):
             return True
-        ref = implementation.get("ref")
-        target = catalog_by_id.get(str(ref)) if is_non_empty(ref) else None
-        return bool(target and target.get("type") in {"runtime_service", "data_store_service", "network_service", "host", "ai_gateway"})
+        return _deployment_configuration_definition_ref_resolves(
+            obj, implementation, catalog_by_id, requirement
+        )
     if mechanism == "technologyComponent":
         return find_technology_component_reference(obj, implementation, catalog_by_id)
     if mechanism == "technologyComponentConfiguration":
@@ -5401,7 +5508,9 @@ def validate_requirement_implementations(
                 failures,
                 warnings,
             )
-        elif mechanism and not implementation_resolves(obj, implementation, catalog_by_id):
+        elif mechanism and not implementation_resolves(
+            obj, implementation, catalog_by_id, requirement=requirement
+        ):
             record_requirement_gap(
                 obj,
                 path,
@@ -6202,6 +6311,13 @@ def main(argv: list[str] | None = None) -> int:
             if isinstance(o, dict) and is_non_empty(o.get("uid"))
         },
     }
+    _IMPLEMENTATION_CONTEXT.update(
+        workspace_root=workspace_root,
+        workspace_config=exposure_role_context["workspace_config"],
+        requirement_groups=requirement_groups,
+        active_group_ids=set(active_group_ids or []),
+        require_disposition=require_active_group_disposition,
+    )
 
     for path, obj in objects.items():
         if obj.get("type") is None:

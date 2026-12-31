@@ -407,11 +407,18 @@ def main(argv: Optional[List[str]] = None, run: Run = default_run) -> int:
     try:
         if args.command == "handover-drift":
             previous = None
-            if args.base:
-                previous = _previous_centrals(args.workspace, args.base, run)
+            base = (args.base or "").strip()
+            if not base:
+                print(
+                    "handover-drift skipped: --base is empty; pass the pull request base commit or HEAD~1",
+                    file=sys.stderr,
+                )
+                previous = {}
+            else:
+                previous = _previous_centrals(args.workspace, base, run)
                 if previous is None:
                     print(
-                        f"cannot read --base {args.base}; DRIFT is reported only when that commit is available",
+                        f"cannot read --base {base}; DRIFT is reported only when that commit is available",
                         file=sys.stderr,
                     )
                     previous = {}

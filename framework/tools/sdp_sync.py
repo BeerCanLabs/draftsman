@@ -50,6 +50,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -1806,6 +1807,9 @@ def validation_failures(log: str, workspace: Path | None = None, product: str = 
             current = [line[2:]]
         elif current is not None and stripped:
             current.append(stripped)
+        elif stripped:
+            # Fail closed: a failures-section line without the '- ' prefix is still a failure.
+            lines.append(normalize_validation_failure(stripped, workspace))
     flush()
     mine = f"{CACHE_ROOT.as_posix()}/{product}/" if product else None
     return sorted(lines, key=lambda line: 0 if mine and mine in line else 1)
@@ -1880,13 +1884,24 @@ def record_validation_baseline(workspace: Path, payload: Mapping[str, Any], base
     return recorded
 
 
+_FIRST_HANDOVER_PIN_SHAPES = (
+    re.compile(r"serviceUses pins version \S+ that is not recorded on .+ \(([^)]+)\)$"),
+    re.compile(r"serviceUses pins version \S+ newer than .+ \(([^)]+)\) current version \S+$"),
+    re.compile(r"serviceUses pins version \S+ but .+ \(([^)]+)\) has no definitionVersion$"),
+)
+
+
 def first_handover_pin_failure(line: str, uid: str) -> bool:
-    """True for a serviceUses version-pin failure that names this handover uid as a whole token.
+    """True for one of the three serviceUses version-pin failures whose parenthesized uid is this handover uid.
 
     Setup-pin failures are not included: the same text appears when history was dropped and when
     the module copy removed the setup, so those failures still block publish.
     """
-    return "serviceUses pins version " in line and failure_mentions_uid(line, uid)
+    for pattern in _FIRST_HANDOVER_PIN_SHAPES:
+        match = pattern.search(line)
+        if match and match.group(1) == uid:
+            return True
+    return False
 
 
 def first_handover_sync(workspace: Path, result: Mapping[str, Any], baseline: Mapping[str, Any]) -> str | None:
@@ -1931,14 +1946,14 @@ def gate_after_receive(workspace: Path, result: Mapping[str, Any], baseline_path
         raise SyncError(f"cannot read the validation baseline: {exc.__class__.__name__}") from None
     if not isinstance(baseline, dict):
         raise SyncError("the validation baseline is not a JSON object")
-    before = {str(item) for item in baseline.get("failures") or [] if item}
+    before = Counter(str(item) for item in baseline.get("failures") or [] if item)
     before_uids = {str(item) for item in baseline.get("uids") or [] if item}
     code, log, after_failures = run_workspace_validation(workspace)
     if validate_log is not None:
         validate_log.write_text(log, encoding="utf-8")
     if code != 0 and not after_failures:
         raise SyncError("validate.py failed after receive and did not report validation failures")
-    introduced = sorted(set(after_failures) - before)
+    introduced = sorted((Counter(after_failures) - before).elements())
     if result.get("action") == "delete":
         released = before_uids - workspace_uids(workspace)
         introduced = [line for line in introduced if not any(failure_mentions_uid(line, uid) for uid in released)]

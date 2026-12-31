@@ -11,8 +11,8 @@
 - The sync payload gains optional `modulePath`. The sender workflow plans product and module payloads on push, `workflow_dispatch`, and a 15-minute schedule.
 - `team_ci.py orphans` warns about a module cache folder that no registration matches. Orphaned folders are not loaded.
 - Optional `handover.uids` on a module registration records that the registration now owns one centrally written uid. An empty list is a validation error.
-- Handover of a centrally written service definition or reference architecture to its module registration. The uid, version history, and consumers stay the same. The first sync stores the module copy, which then takes precedence; the central file stays in place.
-- `team_ci.py handover-drift` warns when a change edits or deletes the kept central file of a handed-over uid so that it differs from the synced copy.
+- Handover of a centrally written service definition or reference architecture to its module registration. The uid, changelog history, and consumers stay the same. The first sync stores the module copy, which then takes precedence; the central file stays in place. A differing first copy is stored with a `HANDOVER` warning.
+- `team_ci.py handover-drift` warns `DRIFT` when a change edits or deletes the kept central file of a handed-over uid so that it differs from the synced copy.
 
 ### Changed
 
@@ -29,11 +29,16 @@
 
 - A synced definition is treated as a service definition because it declares `serviceRole: definition`. Its cache folder is not a service definitions folder.
 - Deleting the last unmerged module or product cache updates the open sync branch, and a later sibling sync does not restore a module the open pull request already deleted.
-- The receiver publishes when a payload adds no new validation failures. It compares failures on the default branch with the open sync pull request cache overlaid against failures after receive, including multiline `validate.py` errors. Pre-existing failures do not block. A delete may add dangling references to the released uid; the sync pull request reports those. Publish commits only that repository's cache folder and the regenerated indexes, and fails if any other path changed.
+- The receiver publishes only when a payload adds no new validation failures. It compares failures on the default branch with the open sync pull request cache overlaid against failures after receive, including multiline `validate.py` errors. Pre-existing failures do not block. A delete may add dangling references to the released uid; the sync pull request reports those. Publish commits only that repository's cache folder and the regenerated indexes, and fails if any other path changed.
 - `team_ci.py preview` can pack a module registration with `--module-path`.
 - Removing a handover record after a sync leaves the kept central file valid. The last synced copy stays effective.
 - `team_ci.py handover-drift --base` reports DRIFT only when the change under review edits or deletes the kept central file. The drafting-table validation workflow fetches the history that comparison needs.
-- The receiver publishes an accepted handover delete even though the kept central file still names the uid, and publishes the first handover sync when dropped history introduces `serviceUses pins version` failures for that uid. Setup-pin, type, and other new failures still block publish. The sync pull request reports the allowed failures.
+- The receiver publishes an accepted handover delete even though the kept central file still names the uid, and publishes the first handover sync when dropped history introduces one of the three `serviceUses pins version` failures for that uid (not recorded, newer than the current version, or no `definitionVersion`). Setup-pin, type, and other new failures still block publish. The sync pull request reports the allowed failures.
+- `deploymentConfiguration.ref` evidence resolves only when the product consumes that definition and the pinned setup provides the requirement capability.
+- Schema `serviceRole` descriptions match the default `effective_service_role` behavior, including unmarked objects in `catalog/shared-services/` when workspace paths are absent.
+- The receiver gate compares validation failures as a multiset and keeps unprefixed `validate.py` failure lines instead of dropping them.
+- After a handover delete, only dangling references to the removed uid are rewritten to the owning-registration message.
+- Drafting-table validation on `workflow_dispatch` uses `HEAD~1` (or skips drift with a note) so an empty pull-request base does not print a false `DRIFT`.
 
 ### Migration Notes
 
@@ -43,8 +48,7 @@
 
 ### Compatibility Impact
 
-- Backward compatible. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. Service definitions may omit `lifecycleStatus`. A v1.29.0 product file without `serviceUses` validates unchanged. Optional `serviceUses` is checked only when present. No forced migration.
-- D51 now treats unmarked objects in the default `shared-services` folder as definitions. Adopters may see new `relationship-definition-endpoint` findings; run `validate.py` and refresh the baseline or mark `serviceRole`.
+- Backward compatible for catalog objects. Existing definitions without `deploymentPattern`, `setups`, or `definitionVersion` keep loading and validating. `deploymentConfigurations` on a definition still loads with a deprecation warning and is read as setups. Service definitions may omit `lifecycleStatus`. A v1.29.0 product file without `serviceUses` validates unchanged. Optional `serviceUses` is checked only when present. Catalog files need no rewrite. After a framework refresh, unmarked objects in the default `shared-services` folder are treated as definitions, so existing relationships that use those objects as endpoints may be reported as `relationship-definition-endpoint`; run `validate.py --write-baseline` so those existing uses stay baseline warnings, or mark `serviceRole`.
 
 ### Added
 
@@ -92,7 +96,7 @@
 
 ### Migration Notes
 
-- No catalog change is required. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition and add `serviceUses` on a product to pin a consumed definition version and setup. When publishing a new definition version, copy the replaced version's setups and requirement satisfactions into its changelog entry if products may remain pinned to it, run `draft impact`, and notify consuming owners through the team's own channels. Existing definitions without those fields continue to validate. After refresh, run `validate.py --write-baseline` if existing relationships on unmarked objects in the default `shared-services` folder are reported as `relationship-definition-endpoint`; those existing uses stay baseline warnings.
+- Catalog files need no rewrite. Authors may add `deploymentPattern`, `setups`, `definitionVersion`, and `changelog` to a definition. To replace leftover `deploymentConfigurations` on a definition, copy each entry to `setups` and add `requirementImplementations` where the setup satisfies a requirement. Authors may also catalog each technology release as its own definition and add `serviceUses` on a product to pin a consumed definition version and setup. When publishing a new definition version, copy the replaced version's setups and requirement satisfactions into its changelog entry if products may remain pinned to it, run `draft impact`, and notify consuming owners through the team's own channels. Existing definitions without those fields continue to validate. After refresh, run `validate.py --write-baseline` if existing relationships on unmarked objects in the default `shared-services` folder are reported as `relationship-definition-endpoint`; those existing uses stay baseline warnings.
 
 ## 1.29.0 - 2026-12-30
 

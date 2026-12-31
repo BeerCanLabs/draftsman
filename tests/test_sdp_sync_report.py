@@ -101,6 +101,63 @@ Validation warnings:
         self.assertTrue(sdp_sync.failure_mentions_uid("runsOn must reference a DataStoreService (got '01JEXAMP00-PG01')", "01JEXAMP00-PG01"))
         self.assertFalse(sdp_sync.failure_mentions_uid("runsOn must reference a DataStoreService (got '01JEXAMP00-PG01X')", "01JEXAMP00-PG01"))
 
+    def test_unprefixed_failure_lines_are_kept(self) -> None:
+        log = """Validation failures:
+catalog/orphan.yaml: a failure printed without the dash prefix
+- catalog/other.yaml: a normal failure
+
+Validation warnings:
+- catalog/x.yaml: a warning that is not a failure
+"""
+        failures = sdp_sync.validation_failures(log, Path("/ws"))
+        self.assertIn("catalog/orphan.yaml: a failure printed without the dash prefix", failures)
+        self.assertIn("catalog/other.yaml: a normal failure", failures)
+
+    def test_first_handover_pin_failure_matches_only_the_three_shapes_for_that_uid(self) -> None:
+        uid = "01JEXAMP00-PG01"
+        self.assertTrue(sdp_sync.first_handover_pin_failure(
+            f"catalog/orders.yaml: ERROR serviceUses pins version 2.3.0 that is not recorded on PostgreSQL Database ({uid})",
+            uid,
+        ))
+        self.assertTrue(sdp_sync.first_handover_pin_failure(
+            f"catalog/orders.yaml: ERROR serviceUses pins version 9.0.0 newer than PostgreSQL Database ({uid}) current version 2.3.0",
+            uid,
+        ))
+        self.assertTrue(sdp_sync.first_handover_pin_failure(
+            f"catalog/orders.yaml: ERROR serviceUses pins version 2.3.0 but PostgreSQL Database ({uid}) has no definitionVersion",
+            uid,
+        ))
+        self.assertFalse(sdp_sync.first_handover_pin_failure(
+            f"catalog/orders.yaml: ERROR serviceUses setup multi-az is not a setup of PostgreSQL Database ({uid})",
+            uid,
+        ))
+        other = "01JEXAMP00-PG02"
+        self.assertFalse(sdp_sync.first_handover_pin_failure(
+            f"catalog/orders.yaml: ERROR serviceUses pins version 2.3.0 that is not recorded on Replica of {uid} ({other})",
+            uid,
+        ))
+
+    def test_gate_detects_a_second_identical_new_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            baseline = workspace / "baseline.json"
+            baseline.write_text(json.dumps({"failures": ["catalog/a.yaml: same problem"], "uids": []}), encoding="utf-8")
+            original = sdp_sync.run_workspace_validation
+            sdp_sync.run_workspace_validation = lambda _workspace: (  # type: ignore[method-assign]
+                1, "Validation failures:\n- catalog/a.yaml: same problem\n- catalog/a.yaml: same problem\n",
+                ["catalog/a.yaml: same problem", "catalog/a.yaml: same problem"],
+            )
+            try:
+                with self.assertRaises(sdp_sync.SyncError) as caught:
+                    sdp_sync.gate_after_receive(
+                        workspace,
+                        {"status": "accepted", "action": "upsert"},
+                        baseline,
+                    )
+            finally:
+                sdp_sync.run_workspace_validation = original
+            self.assertIn("catalog/a.yaml: same problem", str(caught.exception))
+
     def test_a_failed_publish_is_a_failure(self) -> None:
         outcome = sdp_sync.final_outcome({**ACCEPTED, "publish": {"status": "failed", "message": "gh pr create failed (exit 1)"}}, None, "failure")
         self.assertEqual(outcome["status"], "failed")
